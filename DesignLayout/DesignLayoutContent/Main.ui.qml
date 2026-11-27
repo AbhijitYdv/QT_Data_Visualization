@@ -70,23 +70,12 @@ Rectangle {
                 text: qsTr("Load dataset")
             }
 
-            // Placeholder for the export feature - not wired up yet
-            Rectangle {
+            // Exports each chart card shown as a PNG (logic in ExportButton.qml)
+            ExportButton {
                 id: exportButton
-                width: exportLabel.implicitWidth + 28
-                height: 34
-                radius: 4
-                color: "#1b2023"
-                border.color: "#3a4348"
-                opacity: 0.5
-
-                Text {
-                    id: exportLabel
-                    anchors.centerIn: parent
-                    text: qsTr("Export snapshot")
-                    color: "#e6e8ea"
-                    font.pixelSize: 13
-                }
+                text: qsTr("Export snapshot")
+                cards: [mapCard, lineCard, barCard, areaCard,
+                    histogramCard, pieCard, scatterCard]
             }
         }
 

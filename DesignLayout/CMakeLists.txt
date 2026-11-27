@@ -37,6 +37,7 @@ add_subdirectory(App/parsers)        # dataparsers library (+ tests)
 add_subdirectory(App/chartdata)      # chart calculations + table model (+ tests)
 add_subdirectory(App/usmap)          # US map projection, outlines, lat/lon (+ tests)
 add_subdirectory(App/plugins/)       # plugin API (+ tests)
+add_subdirectory(App/export)         # export files: card PNGs, zip, PDF (+ tests)
 
 
 qt_add_executable(${CMAKE_PROJECT_NAME}
@@ -56,6 +57,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
     chartdata
     usmap
     pluginhost
+    exporter
     Qt6::Concurrent
     Qt6::Widgets
     Qt6::QuickWidgets

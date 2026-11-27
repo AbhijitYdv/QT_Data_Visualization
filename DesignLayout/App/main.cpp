@@ -3,6 +3,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include "exporter.h"
 #include "graphcontroller.h"
 #include "pluginmanager.h"
 
@@ -26,11 +27,19 @@ int main(int argc, char *argv[])
     qInfo().noquote() << "Chart plugins loaded:" << pluginManager.count()
                       << "from" << PluginManager::defaultPluginDir();
 
+    // Writes the export files (card PNGs now; zip and PDF next).
+    Exporter exporter;
+
     QQmlApplicationEngine engine;
 
     engine.rootContext()->setContextProperty(
         "graphController",
         &graphController
+        );
+
+    engine.rootContext()->setContextProperty(
+        "exporter",
+        &exporter
         );
 
     engine.rootContext()->setContextProperty(
