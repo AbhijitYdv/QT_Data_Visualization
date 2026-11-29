@@ -1,4 +1,6 @@
 #include "histogrambackend.h"
+
+#include "axisticks.h"
 #include "chartdata.h"
 #include "modelaccess.h"
 
@@ -116,4 +118,11 @@ void HistogramBackend::fillSeries(QObject *series) const
                 << QPointF(right - gap, count) << QPointF(right - gap, 0);
     }
     xy->replace(outline);
+}
+
+QVariantMap HistogramBackend::xAxis() const
+{
+    if (m_edges.size() < 2)
+        return AxisTicks::toVariant(AxisTicks::nice(0.0, 1.0));
+    return AxisTicks::toVariant(AxisTicks::nice(m_edges.first(), m_edges.last()));
 }

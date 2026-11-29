@@ -1,6 +1,7 @@
 #include "datasettablemodel.h"
 #include "ivisualizationplugin.h"
 #include "pluginmanager.h"
+#include "axisticks.h"
 #include "seriesbackend.h"
 
 #include <QLineSeries>
@@ -51,6 +52,84 @@ class TestXYPlot : public QObject
     }
 
 private slots:
+    // ---------- axis ticks (axisticks.h) ----------
+    void niceTicks_data()
+    {
+        QTest::addColumn<double>("lo");
+        QTest::addColumn<double>("hi");
+        QTest::addColumn<double>("min");
+        QTest::addColumn<double>("max");
+        QTest::addColumn<QStringList>("labels");
+        // The us-cities export: populations 23,000 .. 9,243,050 from zero.
+        QTest::newRow("millions") << 0.0 << 9243050.0 << 0.0 << 10e6
+                                  << QStringList{"0", "2M", "4M", "6M", "8M", "10M"};
+        QTest::newRow("thousands") << 0.0 << 230000.0 << 0.0 << 250000.0
+                                   << QStringList{"0", "50K", "100K", "150K", "200K", "250K"};
+        QTest::newRow("small decimals") << 0.0 << 1.0 << 0.0 << 1.0
+                                        << QStringList{"0", "0.2", "0.4", "0.6", "0.8", "1"};
+        QTest::newRow("quarter steps") << 0.0 << 2.4 << 0.0 << 2.5
+                                       << QStringList{"0", "0.5", "1", "1.5", "2", "2.5"};
+        QTest::newRow("negative") << -40.0 << 35.0 << -40.0 << 40.0
+                                  << QStringList{"-40", "-20", "0", "20", "40"};
+        QTest::newRow("plain hundreds") << 120.0 << 980.0 << 0.0 << 1000.0
+                                        << QStringList{"0", "200", "400", "600", "800", "1000"};
+        QTest::newRow("billions") << 0.0 << 4.2e9 << 0.0 << 5e9
+                                  << QStringList{"0", "1B", "2B", "3B", "4B", "5B"};
+        QTest::newRow("1.5M steps") << 0.0 << 2.5e6 << 0.0 << 2.5e6
+                                    << QStringList{"0", "0.5M", "1M", "1.5M", "2M", "2.5M"};
+    }
+    void niceTicks()
+    {
+        QFETCH(double, lo);
+        QFETCH(double, hi);
+        QFETCH(double, min);
+        QFETCH(double, max);
+        QFETCH(QStringList, labels);
+        const AxisTicks::Axis a = AxisTicks::nice(lo, hi);
+        QCOMPARE(a.min, min);
+        QCOMPARE(a.max, max);
+        QCOMPARE(a.labels, labels);
+        QCOMPARE(a.values.size(), a.labels.size());
+        QVERIFY(a.values.size() <= 6);
+        QCOMPARE(a.values.first(), a.min);
+        QCOMPARE(a.values.last(), a.max);
+        QVERIFY(a.min <= lo && a.max >= hi);
+    }
+
+    void niceTicksSingleValueAndBadInput()
+    {
+        const AxisTicks::Axis one = AxisTicks::nice(5.0, 5.0);
+        QVERIFY(one.min < 5.0 && one.max > 5.0);
+        QVERIFY(one.labels.size() >= 2);
+        const AxisTicks::Axis zero = AxisTicks::nice(0.0, 0.0);
+        QVERIFY(zero.min < 0.0 && zero.max > 0.0);
+        const AxisTicks::Axis nan = AxisTicks::nice(qQNaN(), 3.0);
+        QCOMPARE(nan.min, 0.0);
+        QCOMPARE(nan.max, 1.0);
+    }
+
+    void yAxisNeverDipsBelowZeroForPositiveData()
+    {
+        // Same data as the us-cities line/bar charts: all positive, one big outlier.
+        GraphTable t;
+        t.headers = {"x", "y"};
+        t.types = {int(CellType::Number), int(CellType::Number)};
+        t.rows = {{"1", "9243050"}, {"2", "1500000"}, {"3", "23000"}};
+        DatasetTableModel m;
+        m.setSource(t, allRows(t));
+        SeriesBackend b(&m);
+        b.setXColumn("x");
+        b.setYColumn("y");
+        b.refresh();
+        QVERIFY(b.minY() < 0.0); // the 5% padding alone would go below 0 ...
+        const QVariantMap y = b.yAxis();
+        QCOMPARE(y.value("min").toDouble(), 0.0); // ... the axis doesn't
+        QVERIFY(y.value("max").toDouble() >= 9243050.0);
+        QCOMPARE(y.value("labels").toStringList().first(), QString("0"));
+        QCOMPARE(y.value("labels").toStringList().last(), QString("10M"));
+        QCOMPARE(b.yAxisFromZero().value("min").toDouble(), 0.0);
+    }
+
     void initTestCase()
     {
         pm.loadFrom(LINE_PLUGIN_DIR);

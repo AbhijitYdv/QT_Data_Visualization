@@ -33,7 +33,23 @@ Item {
     }
     readonly property var yAxis: countAxis(hist.maxCount)
 
+    // Round ticks with short labels ("2M") from the backend (axisticks.h).
+    // CategoryAxis, because ValueAxis can only format labels with printf.
+    function setTicks(axis, ticks) {
+        const old = axis.categoriesLabels
+        for (let i = old.length - 1; i >= 0; --i)
+            axis.remove(old[i])
+        const t = ticks && ticks.values ? ticks : { min: 0, max: 1, values: [0, 1], labels: ["0", "1"] }
+        axis.min = t.min
+        axis.max = t.max
+        // Just below min, so the first tick (often "0") gets its label too.
+        axis.startValue = t.min - (t.max - t.min) * 1e-6
+        for (let i = 0; i < t.values.length; ++i)
+            axis.append(t.labels[i], t.values[i])
+    }
+
     function reload() {
+        setTicks(axisX, root.backend ? root.backend.xAxis : null)
         if (root.backend)
             root.backend.fillSeries(outline)
         root.hoverText = ""
@@ -55,12 +71,10 @@ Item {
         margins.left: 4
         margins.right: 4
 
-        ValueAxis {
+        // Round value ticks with short labels ("2M"), set in reload().
+        CategoryAxis {
             id: axisX
-            min: root.hist.edges.length > 0 ? root.hist.edges[0] : 0
-            max: root.hist.edges.length > 0 ? root.hist.edges[root.hist.edges.length - 1] : 1
-            tickCount: 6
-            labelFormat: "%g"
+            labelsPosition: CategoryAxis.AxisLabelsPositionOnValue
             labelsColor: "#8a9399"
             labelsFont.pixelSize: 10
             gridVisible: false

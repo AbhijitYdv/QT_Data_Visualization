@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
+#include <QVariantMap>
 
 // Shared base for every chart that plots one X column against one Y column
 // (bar, line, area, scatter). Reads the filtered dataset model through roles
@@ -17,6 +18,10 @@
 //  - X = row number (file order, 1-based) when xColumn isn't a column, e.g. "Row #".
 // minX..maxY are padded 5% for axes (same as GraphController::updateRange);
 // dataMinY / dataMaxY are the real extremes.
+// xAxis / yAxis / yAxisFromZero: round ticks with short labels ("2M") for a
+// CategoryAxis (see axisticks.h). yAxis never dips below 0 for data that is
+// all positive (or above 0 for all negative); yAxisFromZero always includes 0
+// (bars, areas).
 //
 // Rebuilds once per event-loop turn after the model or the columns change,
 // then emits changed(). Subclasses add their own output in rebuild().
@@ -34,6 +39,9 @@ class XYBackend : public QObject
     Q_PROPERTY(double maxY READ maxY NOTIFY changed)
     Q_PROPERTY(double dataMinY READ dataMinY NOTIFY changed)
     Q_PROPERTY(double dataMaxY READ dataMaxY NOTIFY changed)
+    Q_PROPERTY(QVariantMap xAxis READ xAxis NOTIFY changed)
+    Q_PROPERTY(QVariantMap yAxis READ yAxis NOTIFY changed)
+    Q_PROPERTY(QVariantMap yAxisFromZero READ yAxisFromZero NOTIFY changed)
 
 public:
     explicit XYBackend(QAbstractItemModel *model, QObject *parent = nullptr);
@@ -52,6 +60,9 @@ public:
     double dataMinY() const { return m_dataMinY; }
     double dataMaxY() const { return m_dataMaxY; }
     const QList<QPointF> &points() const { return m_points; }
+    QVariantMap xAxis() const;
+    QVariantMap yAxis() const;
+    QVariantMap yAxisFromZero() const;
 
     // Rebuilds now (normally automatic).
     Q_INVOKABLE void refresh();

@@ -6,6 +6,7 @@
 #include <QPointer>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QVector>
 
 // Data behind Histogram.qml: how many filtered rows fall in each value
@@ -23,6 +24,8 @@ class HistogramBackend : public QObject
     Q_PROPERTY(QVariantList counts READ counts NOTIFY changed)
     Q_PROPERTY(QVariantList edges READ edges NOTIFY changed)    // binCount + 1
     Q_PROPERTY(int maxCount READ maxCount NOTIFY changed)
+    // Round X ticks with short labels ("2M") for a CategoryAxis, see axisticks.h.
+    Q_PROPERTY(QVariantMap xAxis READ xAxis NOTIFY changed)
 
 public:
     explicit HistogramBackend(QAbstractItemModel *model, QObject *parent = nullptr);
@@ -38,6 +41,7 @@ public:
     QVariantList counts() const;
     QVariantList edges() const;
     int maxCount() const { return m_maxCount; }
+    QVariantMap xAxis() const;
 
     // Bars as one outline for an AreaSeries' upper LineSeries (one repaint).
     Q_INVOKABLE void fillSeries(QObject *series) const;
