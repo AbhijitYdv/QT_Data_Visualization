@@ -30,12 +30,10 @@ ChartView {
             color: "#2a3034"
         }
 
-        axisY: ValueAxis {
-            // Bars start from 0 unless the data goes negative (minY/maxY are padded).
-            min: chart.backend ? Math.min(0, chart.backend.minY) : 0
-            max: chart.backend ? Math.max(0, chart.backend.maxY) : 1
-            tickCount: 6
-            labelFormat: "%g"
+        // Bars start from 0 (unless the data goes negative), round ticks.
+        axisY: CategoryAxis {
+            id: axisY
+            labelsPosition: CategoryAxis.AxisLabelsPositionOnValue
             labelsColor: "#8a9399"
             labelsFont.pixelSize: 10
             gridLineColor: "#262c30"
@@ -57,4 +55,31 @@ ChartView {
         color: "#5a6369"
         font.pixelSize: 13
     }
+
+    // Round ticks with short labels ("2M") from the backend (axisticks.h).
+    // CategoryAxis, because ValueAxis can only format labels with printf.
+    function setTicks(axis, ticks) {
+        const old = axis.categoriesLabels
+        for (let i = old.length - 1; i >= 0; --i)
+            axis.remove(old[i])
+        const t = ticks && ticks.values ? ticks : { min: 0, max: 1, values: [0, 1], labels: ["0", "1"] }
+        axis.min = t.min
+        axis.max = t.max
+        // Just below min, so the first tick (often "0") gets its label too.
+        axis.startValue = t.min - (t.max - t.min) * 1e-6
+        for (let i = 0; i < t.values.length; ++i)
+            axis.append(t.labels[i], t.values[i])
+    }
+
+    function reload() {
+        setTicks(axisY, backend ? backend.yAxisFromZero : null)
+    }
+
+    Connections {
+        target: chart.backend
+        function onChanged() { chart.reload() }
+    }
+
+    onBackendChanged: reload()
+    Component.onCompleted: reload()
 }

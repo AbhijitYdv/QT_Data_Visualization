@@ -1,5 +1,7 @@
 #include "xybackend.h"
 
+#include "axisticks.h"
+
 #include <QMetaObject>
 #include <QVector>
 
@@ -165,4 +167,33 @@ void XYBackend::updateRange()
     m_minX = minX - padX; m_maxX = maxX + padX;
     m_minY = minY - padY; m_maxY = maxY + padY;
     m_dataMinY = minY; m_dataMaxY = maxY;
+}
+
+// ---------------- Axis ticks ----------------
+
+QVariantMap XYBackend::xAxis() const
+{
+    return AxisTicks::toVariant(AxisTicks::nice(m_minX, m_maxX));
+}
+
+QVariantMap XYBackend::yAxis() const
+{
+    double lo = m_minY;
+    double hi = m_maxY;
+    if (!m_points.isEmpty()) {
+        // The 5% padding must not push an all-positive axis below 0 (-416050).
+        if (m_dataMinY >= 0.0 && lo < 0.0)
+            lo = 0.0;
+        if (m_dataMaxY <= 0.0 && hi > 0.0)
+            hi = 0.0;
+    }
+    return AxisTicks::toVariant(AxisTicks::nice(lo, hi));
+}
+
+QVariantMap XYBackend::yAxisFromZero() const
+{
+    if (m_points.isEmpty())
+        return AxisTicks::toVariant(AxisTicks::nice(0.0, 1.0));
+    return AxisTicks::toVariant(AxisTicks::nice(std::min(0.0, m_dataMinY),
+                                                std::max(0.0, m_dataMaxY)));
 }

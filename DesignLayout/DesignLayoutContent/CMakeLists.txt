@@ -21,4 +21,5 @@ qt6_add_qml_module(DesignLayoutContent
         "SummaryCards.qml"
         "DataTable.qml"
         "PluginView.qml"
+        "ExportButton.qml"
 )
