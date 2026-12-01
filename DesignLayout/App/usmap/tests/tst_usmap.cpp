@@ -44,6 +44,69 @@ class TestUsMap : public QObject
     Q_OBJECT
 
 private slots:
+    // ---------- zoom and grouping ----------
+    void fitToPointsZoomsIn()
+    {
+        const QRectF full = UsMap::bundledOutline().bounds;
+        // Glassboro, NJ: one spot. The view is the minimum span, centred on it.
+        const QPointF nj = UsMap::project(-75.1118, 39.7029);
+        const QRectF one = UsMap::fitToPoints({nj, nj, nj}, full);
+        QVERIFY(one.contains(nj));
+        QVERIFY(qAbs(one.width() - full.width() * 0.03) < 1e-9);
+        QVERIFY(one.width() < full.width() * 0.2);
+        QVERIFY(full.contains(one));
+        // Camden, Glassboro, Vineland: still a small area around south Jersey.
+        const QVector<QPointF> three = {UsMap::project(-75.1196, 39.9259), nj,
+                                        UsMap::project(-75.0257, 39.4864)};
+        const QRectF south = UsMap::fitToPoints(three, full);
+        for (const QPointF &p : three)
+            QVERIFY(south.contains(p));
+        QVERIFY(south.width() < full.width() * 0.2);
+        // Zoomed in far enough that the three (about 50 km apart) are clearly apart:
+        // the points' box takes up a good part of the view.
+        QVERIFY(south.height() < full.height() * 0.1);
+    }
+
+    void fitToPointsWholeCountry()
+    {
+        const QRectF full = UsMap::bundledOutline().bounds;
+        const QVector<QPointF> coasts = {UsMap::project(-122.42, 37.77), UsMap::project(-74.0, 40.71),
+                                         UsMap::project(-80.19, 25.76), UsMap::project(-122.33, 47.61)};
+        QCOMPARE(UsMap::fitToPoints(coasts, full), full);
+        QCOMPARE(UsMap::fitToPoints({}, full), full);
+    }
+
+    void fitToPointsStaysInside()
+    {
+        const QRectF full = UsMap::bundledOutline().bounds;
+        // Key West, right at the edge: the view slides back inside the map.
+        const QPointF keyWest = UsMap::project(-81.78, 24.56);
+        const QRectF r = UsMap::fitToPoints({keyWest}, full);
+        QVERIFY(full.contains(r));
+        QVERIFY(r.contains(keyWest));
+    }
+
+    void groupNearby()
+    {
+        // Same spot x3, a near one (4 px away), and a far one.
+        const QVector<QPointF> screen = {{100, 100}, {100, 100}, {100, 100}, {104, 100}, {300, 200}};
+        const auto groups = UsMap::groupNearby(screen, 10.0);
+        QCOMPARE(groups.size(), 2);
+        QCOMPARE(groups[0].members, QVector<int>({0, 1, 2, 3}));
+        QCOMPARE(groups[0].center, QPointF(101, 100));
+        QCOMPARE(groups[1].members, QVector<int>({4}));
+        // No radius: every point is its own group.
+        QCOMPARE(UsMap::groupNearby(screen, 0.0).size(), 5);
+        QVERIFY(UsMap::groupNearby({}, 10.0).isEmpty());
+    }
+
+    void groupNearbyAcrossCells()
+    {
+        // 9.9 and 10.1 sit in different grid cells but are 0.2 px apart.
+        const auto groups = UsMap::groupNearby({{9.9, 5}, {10.1, 5}}, 10.0);
+        QCOMPARE(groups.size(), 1);
+    }
+
     void detectLatLonWithoutTable()
     {
         const QStringList headers{"name", "start_lat", "end_lng", "start_lng"};

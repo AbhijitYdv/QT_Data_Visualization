@@ -90,6 +90,8 @@ Item {
                 parts.push(qsTr("Latitude: %1").arg(b.latColumn), qsTr("Longitude: %1").arg(b.lonColumn))
             if ("pointCount" in b)
                 parts.push(qsTr("%1 points").arg(b.pointCount))
+            if (b.labelColumn !== undefined && b.labelColumn !== "")
+                parts.push(qsTr("Labels: %1").arg(b.labelColumn))
         } else if ("groupColumn" in b) {               // pie
             parts.push(qsTr("Grouped by %1").arg(b.groupColumn))
             parts.push(qsTr("Slice size: %1").arg(b.valueName))

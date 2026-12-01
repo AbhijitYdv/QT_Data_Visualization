@@ -52,6 +52,17 @@ Item {
             current: root.backend ? root.backend.lonColumn : ""
             onPicked: function(value) { root.backend.lonColumn = value }
         }
+
+        // Names the markers when there are few places ("Glassboro").
+        ColumnPicker {
+            readonly property string noneText: qsTr("(none)")
+            width: 150
+            visible: root.backend !== null && root.backend.textColumns.length > 0
+            label: qsTr("Label")
+            options: root.backend ? [noneText].concat(root.backend.textColumns) : []
+            current: root.backend && root.backend.labelColumn !== "" ? root.backend.labelColumn : noneText
+            onPicked: function(value) { root.backend.labelColumn = (value === noneText ? "" : value) }
+        }
     }
 
     // How many rows are on the map, and why any are not.
@@ -64,6 +75,9 @@ Item {
                  && map.pointCount + root.backend.outside > 0
         text: !root.backend ? ""
               : qsTr("%1 on the map").arg(map.pointCount)
+                + (map.placeCount > 0 && map.placeCount < map.pointCount
+                   ? (map.placeCount === 1 ? qsTr(" · 1 place") : qsTr(" · %1 places").arg(map.placeCount))
+                   : "")
                 + (root.backend.outside > 0
                    ? qsTr(" · %1 outside the lower 48").arg(root.backend.outside) : "")
                 + (root.backend.missing > 0
@@ -75,6 +89,8 @@ Item {
     UsMapView {
         id: map
         printTheme: root.printTheme
+        // Exports zoom in to the points (with a small whole-US inset).
+        fitToPoints: root.exporting
         anchors.top: pickers.visible ? pickers.bottom : parent.top
         anchors.left: parent.left
         anchors.right: parent.right

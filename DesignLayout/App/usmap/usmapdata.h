@@ -87,6 +87,24 @@ struct Points
 // Coordinates of `rows`, keeping only points inside the lower 48.
 Points extractPoints(const GraphTable &table, const QVector<int> &rows, LatLonColumns columns);
 
+// ---------------------------------------------------- zoom and grouping
+
+// The part of the map to show so the points fill it (used for exports):
+// the points' box, padded by `pad` of its size on each side, and at least
+// `minSpan` of the full map's width wide/tall (about 140 km: one point still
+// shows the area around it). Never bigger than `full`. No points: `full`.
+QRectF fitToPoints(const QVector<QPointF> &projected, const QRectF &full,
+                   double pad = 0.35, double minSpan = 0.03);
+
+// Points that land within `radius` px of each other on screen, as one group
+// (drawn as one marker with a count). `center` is the members' average.
+struct PointGroup
+{
+    QPointF center;
+    QVector<int> members; // indexes into `screen`
+};
+QVector<PointGroup> groupNearby(const QVector<QPointF> &screen, double radius);
+
 } // namespace UsMap
 
 #endif // USMAPDATA_H

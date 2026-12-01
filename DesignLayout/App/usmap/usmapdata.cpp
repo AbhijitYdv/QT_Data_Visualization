@@ -1,4 +1,6 @@
 #include "usmapdata.h"
+#include <algorithm>
+#include <QHash>
 #include "parserutils.h"
 
 #include <QFile>
@@ -228,6 +230,81 @@ Points extractPoints(const GraphTable &table, const QVector<int> &rows, LatLonCo
         points.rows << r;
     }
     return points;
+}
+
+QRectF fitToPoints(const QVector<QPointF> &projected, const QRectF &full, double pad,
+                   double minSpan)
+{
+    if (projected.isEmpty())
+        return full;
+    double left = projected.first().x(), right = left;
+    double bottom = projected.first().y(), top = bottom;
+    for (const QPointF &p : projected) {
+        left = std::min(left, p.x());
+        right = std::max(right, p.x());
+        bottom = std::min(bottom, p.y());
+        top = std::max(top, p.y());
+    }
+    const double span = full.width() * minSpan;
+    double w = std::max((right - left) * (1.0 + 2.0 * pad), span);
+    double h = std::max((top - bottom) * (1.0 + 2.0 * pad), span);
+    w = std::min(w, full.width());
+    h = std::min(h, full.height());
+    if (w >= full.width() * 0.999 && h >= full.height() * 0.999)
+        return full;
+    // Centred on the points, but slid back inside the full map if it sticks out.
+    double cx = (left + right) / 2.0, cy = (bottom + top) / 2.0;
+    cx = std::clamp(cx, full.left() + w / 2.0, full.right() - w / 2.0);
+    cy = std::clamp(cy, full.top() + h / 2.0, full.bottom() - h / 2.0);
+    return QRectF(cx - w / 2.0, cy - h / 2.0, w, h);
+}
+
+QVector<PointGroup> groupNearby(const QVector<QPointF> &screen, double radius)
+{
+    QVector<PointGroup> groups;
+    if (radius <= 0.0) {
+        groups.reserve(screen.size());
+        for (int i = 0; i < screen.size(); ++i)
+            groups.append({screen.at(i), {i}});
+        return groups;
+    }
+    // Grid of cells `radius` wide: a point only checks groups in its cell and
+    // the 8 around it, so this stays fast with many points.
+    QHash<quint64, QVector<int>> cells; // cell -> group indexes
+    auto key = [](int cx, int cy) { return (quint64(quint32(cx)) << 32) | quint32(cy); };
+    const double r2 = radius * radius;
+    for (int i = 0; i < screen.size(); ++i) {
+        const QPointF p = screen.at(i);
+        const int cx = int(std::floor(p.x() / radius));
+        const int cy = int(std::floor(p.y() / radius));
+        int best = -1;
+        double bestD2 = r2;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                const auto it = cells.constFind(key(cx + dx, cy + dy));
+                if (it == cells.constEnd())
+                    continue;
+                for (const int g : *it) {
+                    const QPointF d = groups.at(g).center - p;
+                    const double d2 = d.x() * d.x() + d.y() * d.y();
+                    if (d2 <= bestD2) {
+                        bestD2 = d2;
+                        best = g;
+                    }
+                }
+            }
+        }
+        if (best < 0) {
+            cells[key(cx, cy)] << int(groups.size());
+            groups.append({p, {i}});
+        } else {
+            PointGroup &g = groups[best];
+            const double n = double(g.members.size());
+            g.center = (g.center * n + p) / (n + 1.0);
+            g.members << i;
+        }
+    }
+    return groups;
 }
 
 } // namespace UsMap

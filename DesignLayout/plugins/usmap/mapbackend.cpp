@@ -60,16 +60,49 @@ bool MapBackend::columnInRange(int column, double limit) const
     return numbers > 0 && inRange * 10 >= numbers * 9;
 }
 
+void MapBackend::setLabelColumn(const QString &name)
+{
+    if (name == m_label || (!name.isEmpty() && !m_textColumns.contains(name)))
+        return;
+    m_label = name;
+    m_labelChosen = true;
+    scheduleRefresh();
+}
+
+QString MapBackend::guessLabelColumn(const QStringList &textColumns)
+{
+    static const QStringList hints = {QStringLiteral("name"), QStringLiteral("city"),
+                                      QStringLiteral("station"), QStringLiteral("place"),
+                                      QStringLiteral("location"), QStringLiteral("site"),
+                                      QStringLiteral("town"), QStringLiteral("label"),
+                                      QStringLiteral("title")};
+    for (const QString &hint : hints) {
+        for (const QString &column : textColumns) {
+            if (column.contains(hint, Qt::CaseInsensitive))
+                return column;
+        }
+    }
+    return textColumns.isEmpty() ? QString() : textColumns.first();
+}
+
 void MapBackend::refresh()
 {
     m_queued = false;
     m_lonLat.clear();
     m_rows.clear();
+    m_labels.clear();
     m_outside = 0;
     m_missing = 0;
 
     const QStringList headers = ModelAccess::headers(m_model);
     m_numberColumns = ModelAccess::columnsOfType(m_model, ModelAccess::Number);
+    m_textColumns = ModelAccess::columnsOfType(m_model, ModelAccess::Text);
+    if (headers != m_lastHeaders)
+        m_labelChosen = false; // a new dataset gets a fresh guess
+    if (!m_labelChosen || (!m_label.isEmpty() && !m_textColumns.contains(m_label))) {
+        m_label = guessLabelColumn(m_textColumns);
+        m_labelChosen = false;
+    }
 
     // New dataset (or columns gone): detect the lat/lon columns again.
     if (headers != m_lastHeaders || !m_numberColumns.contains(m_lat)
@@ -85,6 +118,7 @@ void MapBackend::refresh()
     const int valueRole = ModelAccess::role(m_model, "value");
     const int latCol = ModelAccess::column(m_model, m_lat);
     const int lonCol = ModelAccess::column(m_model, m_lon);
+    const int labelCol = ModelAccess::column(m_model, m_label);
     if (m_model && valueRole >= 0 && latCol >= 0 && lonCol >= 0) {
         const int rows = m_model->rowCount();
         m_lonLat.reserve(rows);
@@ -104,6 +138,8 @@ void MapBackend::refresh()
             }
             m_lonLat << QPointF(lon, lat);
             m_rows << r;
+            m_labels << (labelCol >= 0 ? m_model->index(r, labelCol).data().toString().trimmed()
+                                       : QString());
         }
     }
 
@@ -113,7 +149,7 @@ void MapBackend::refresh()
 void MapBackend::fillMap(QObject *item) const
 {
     if (auto *map = qobject_cast<UsMapView *>(item))
-        map->setPoints(m_lonLat, m_rows);
+        map->setPoints(m_lonLat, m_rows, m_labels);
 }
 
 QString MapBackend::rowSummary(int modelRow) const
