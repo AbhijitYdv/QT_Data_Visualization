@@ -79,11 +79,13 @@ Rectangle {
                 summaryItem: summaryCards
             }
 
-            // One click: the current dashboard as a PDF report (same component, no menu)
+            // One click: a PDF report with every chart (the map only when the data
+            // has coordinates). Same component as above, no menu.
             ExportButton {
                 id: exportPdfButton
                 text: qsTr("Export PDF")
                 directKind: "pdf"
+                allCharts: true
                 cards: [mapCard, lineCard, barCard, areaCard,
                     histogramCard, pieCard, scatterCard]
                 summaryItem: summaryCards

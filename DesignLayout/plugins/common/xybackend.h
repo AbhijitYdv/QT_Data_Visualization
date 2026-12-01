@@ -42,6 +42,8 @@ class XYBackend : public QObject
     Q_PROPERTY(QVariantMap xAxis READ xAxis NOTIFY changed)
     Q_PROPERTY(QVariantMap yAxis READ yAxis NOTIFY changed)
     Q_PROPERTY(QVariantMap yAxisFromZero READ yAxisFromZero NOTIFY changed)
+    // false when there is nothing to draw; "Export PDF" leaves such charts out.
+    Q_PROPERTY(bool applicable READ applicable NOTIFY changed)
 
 public:
     explicit XYBackend(QAbstractItemModel *model, QObject *parent = nullptr);
@@ -60,6 +62,7 @@ public:
     double dataMinY() const { return m_dataMinY; }
     double dataMaxY() const { return m_dataMaxY; }
     const QList<QPointF> &points() const { return m_points; }
+    bool applicable() const { return !m_points.isEmpty(); }
     QVariantMap xAxis() const;
     QVariantMap yAxis() const;
     QVariantMap yAxisFromZero() const;

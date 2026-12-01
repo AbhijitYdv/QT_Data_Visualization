@@ -24,6 +24,8 @@ class HistogramBackend : public QObject
     Q_PROPERTY(QVariantList counts READ counts NOTIFY changed)
     Q_PROPERTY(QVariantList edges READ edges NOTIFY changed)    // binCount + 1
     Q_PROPERTY(int maxCount READ maxCount NOTIFY changed)
+    // false when there is nothing to draw; "Export PDF" leaves such charts out.
+    Q_PROPERTY(bool applicable READ applicable NOTIFY changed)
     // Round X ticks with short labels ("2M") for a CategoryAxis, see axisticks.h.
     Q_PROPERTY(QVariantMap xAxis READ xAxis NOTIFY changed)
 
@@ -33,6 +35,7 @@ public:
     QString yColumn() const { return m_yColumn; }
     void setYColumn(const QString &name);
     int bins() const { return m_bins; }
+    bool applicable() const { return !m_counts.isEmpty() && m_maxCount > 0; } // bins drawn, not the bins setting (0 = auto)
     void setBins(int bins);
 
     int autoBins() const { return m_autoBins; }

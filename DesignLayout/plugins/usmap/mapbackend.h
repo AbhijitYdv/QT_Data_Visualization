@@ -19,6 +19,10 @@ class MapBackend : public QObject
     Q_PROPERTY(QString lonColumn READ lonColumn WRITE setLonColumn NOTIFY changed)
     Q_PROPERTY(QStringList numberColumns READ numberColumns NOTIFY changed) // picker options
     Q_PROPERTY(bool hasCoordinates READ hasCoordinates NOTIFY changed)
+    // Optional plugin convention: false when this chart has nothing useful to show
+    // for the data. "Export PDF" leaves out charts that say so (no lat/lon, or no
+    // point inside the lower 48).
+    Q_PROPERTY(bool applicable READ applicable NOTIFY changed)
     Q_PROPERTY(int pointCount READ pointCount NOTIFY changed)
     Q_PROPERTY(int outside READ outside NOTIFY changed)   // valid, but outside the lower 48
     Q_PROPERTY(int missing READ missing NOTIFY changed)   // no usable coordinates
@@ -33,6 +37,7 @@ public:
     void setLonColumn(const QString &name);
     QStringList numberColumns() const { return m_numberColumns; }
     bool hasCoordinates() const { return !m_lat.isEmpty() && !m_lon.isEmpty(); }
+    bool applicable() const { return hasCoordinates() && pointCount() > 0; }
     int pointCount() const { return static_cast<int>(m_lonLat.size()); }
     int outside() const { return m_outside; }
     int missing() const { return m_missing; }

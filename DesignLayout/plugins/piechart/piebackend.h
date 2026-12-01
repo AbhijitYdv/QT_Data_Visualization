@@ -33,6 +33,8 @@ class PieBackend : public QObject
     Q_PROPERTY(int highlight READ highlight NOTIFY changed)          // slice index or -1
     Q_PROPERTY(bool hasOther READ hasOther NOTIFY changed)           // last slice is "Other"
     Q_PROPERTY(double total READ total NOTIFY changed)
+    // false when there is nothing to draw; "Export PDF" leaves such charts out.
+    Q_PROPERTY(bool applicable READ applicable NOTIFY changed)
     Q_PROPERTY(QString valueName READ valueName NOTIFY changed)      // "Rows" / "Sum of y"
     Q_PROPERTY(int rowCount READ rowCount NOTIFY changed)            // filtered rows
 
@@ -59,6 +61,7 @@ public:
     int highlight() const { return m_highlight; }
     bool hasOther() const { return m_hasOther; }
     double total() const { return m_total; }
+    bool applicable() const { return !m_values.isEmpty() && m_total > 0; }
     QString valueName() const { return m_valueName; }
     int rowCount() const { return m_model ? m_model->rowCount() : 0; }
 

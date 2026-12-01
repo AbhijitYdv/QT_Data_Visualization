@@ -32,6 +32,8 @@ class QAbstractItemModel;
 // Page 1: header (dataset, filter, rows, date), summary tiles, up to 4 charts.
 // More charts continue 4 to a page (any number of charts).
 // Then: five-number summary of each number column of the rows shown.
+// With info "includeTable": true, then the data table (rows shown, in order;
+// first 2,000 rows and 14 columns).
 //
 // Results come back through exportFinished(path) / exportFailed(message).
 // No UI here, so everything is unit-tested in tests/tst_exporter.cpp.
@@ -74,6 +76,9 @@ public:
     // `image` is ItemGrabResult.image from QML. A null image is recorded as
     // a failed card (its slot is skipped, the rest still export).
     Q_INVOKABLE void addCardImage(int index, const QString &title, const QVariant &image);
+    // A chart left out on purpose (e.g. the map without coordinates): no
+    // image and no "could not be captured" warning.
+    Q_INVOKABLE void skipCard(int index);
     Q_INVOKABLE int receivedCards() const { return m_received; }
     // Writes the zip (".zip" is added if missing). Returns its path ("" on failure).
     Q_INVOKABLE QString finishCardExport(const QVariant &zipFile);
@@ -81,13 +86,17 @@ public:
     // ---- PDF export ----
     Q_INVOKABLE void setSummaryImage(const QVariant &image);
     // `model` is the filtered table model; `info` has "dataset", "filter"
-    // (e.g. "Region = West", empty for none) and "rows". ".pdf" is added if
+    // (e.g. "Region = West", empty for none), "rows" and optionally
+    // "includeTable" (adds the data table pages). ".pdf" is added if
     // missing. Returns the PDF's path ("" on failure).
     Q_INVOKABLE QString finishPdfExport(const QVariant &pdfFile, QObject *model,
                                         const QVariantMap &info);
 
     // Charts per PDF page (2 x 2).
     static constexpr int kChartsPerPage = 4;
+    // Data table (info "includeTable": true): at most this many rows / columns.
+    static constexpr int kMaxTableRows = 2000;
+    static constexpr int kMaxTableColumns = 14;
 
     // Numbers on the summary page: up to 4 decimals, no trailing zeros,
     // scientific notation for very large or very small values, "–" for none.
@@ -111,6 +120,7 @@ private:
         QString title;
         QImage image;
         bool received = false;
+        bool leftOut = false; // skipped on purpose, not a failure
     };
 
     QDateTime now() const;

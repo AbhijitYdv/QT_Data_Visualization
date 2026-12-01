@@ -6,6 +6,8 @@ import QtQuick
 // at one fixed card size, then is captured at 2x and handed to `exporter`.
 //   stage.capture([{ id: "core.viz.line", title: "Line chart" }, ...], function () { ... })
 // Results go to exporter.addCardImage(index, title, image) in list order.
+// An entry with `skipIfNotApplicable: true` is left out (exporter.skipCard) when
+// its backend says `applicable: false` (e.g. the US map without coordinates).
 // Keep it in the window (it must be rendered) but outside the visible area.
 Item {
     id: stage
@@ -48,6 +50,12 @@ Item {
     function grab() {
         const i = index
         const title = queue[i].title
+        if (queue[i].skipIfNotApplicable && view.backend
+                && view.backend.applicable === false) {
+            exporter.skipCard(i)
+            next()
+            return
+        }
         if (!view.ready) {           // plugin missing or failed to load
             exporter.addCardImage(i, title, null)
             next()

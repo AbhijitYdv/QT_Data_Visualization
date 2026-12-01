@@ -13,7 +13,9 @@ import QtQuick.Dialogs
 // While charts are captured, exporter.capturing hides their controls.
 //   ExportButton { cards: [lineCard, barCard, ...]; summaryItem: summaryCards }
 // With `directKind: "pdf"` (or "zip") it skips the menu: one click goes straight
-// to the save dialog for the current dashboard in that format.
+// to the save dialog for the current dashboard in that format. Add
+// `allCharts: true` to export every installed chart instead (charts whose
+// backend says `applicable: false`, like the map without coordinates, are left out).
 Rectangle {
     id: root
     property string text: qsTr("Export snapshot")
@@ -22,6 +24,8 @@ Rectangle {
     property real scale2x: 2
     // "" = show the menu; "pdf" / "zip" = export the current dashboard in one click.
     property string directKind: ""
+    // With directKind: every installed chart, not just the ones on the dashboard.
+    property bool allCharts: false
     // Only the button that started an export shows its result (there can be two).
     property bool started: false
 
@@ -52,7 +56,9 @@ Rectangle {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: {
-            if (root.directKind !== "")
+            if (root.directKind !== "" && root.allCharts)
+                root.askWhereToSave(root.directKind, root.allApplicableCharts())
+            else if (root.directKind !== "")
                 root.askWhereToSave(root.directKind, null)
             else
                 exportMenu.popup(root, 0, root.height + 4)
@@ -212,12 +218,21 @@ Rectangle {
         return chart.name
     }
 
+    // Every installed chart; ones that turn out not to fit the data are left out.
+    function allApplicableCharts() {
+        const charts = []
+        for (const plugin of pluginManager.plugins)
+            charts.push({ id: plugin.id, name: plugin.name, skipIfNotApplicable: true })
+        return charts
+    }
+
     function exportChosen(charts, kind, file) {
         exporter.beginCardExport(charts.length)
         if (charts.length === 0)
             return
         const list = charts.map(function (c) {
-            return { id: c.id, title: root.titleFor(c), tag: c.id.split(".").pop() }
+            return { id: c.id, title: root.titleFor(c), tag: c.id.split(".").pop(),
+                     skipIfNotApplicable: c.skipIfNotApplicable === true }
         })
         const info = pdfInfo()
         exporter.capturing = true

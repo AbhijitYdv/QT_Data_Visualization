@@ -339,6 +339,71 @@ private slots:
         QCOMPARE(pdfPageCount(path), pages);
     }
 
+    int pagesFor(int rows, int columns, bool withTable)
+    {
+        QTemporaryDir dir;
+        Exporter e;
+        addCards(e, 1);
+        QStringList heads;
+        QVector<int> types;
+        for (int c = 0; c < columns; ++c) {
+            heads << QString("col_%1").arg(c);
+            types << 1;
+        }
+        FakeTable model(heads, types, rows);
+        const QString path = e.finishPdfExport(QDir(dir.path()).filePath("t.pdf"), &model,
+                                               {{"rows", rows}, {"includeTable", withTable}});
+        return pdfPageCount(path);
+    }
+
+    void pdfDataTableAddsPages()
+    {
+        const int without = pagesFor(50, 3, false);
+        QCOMPARE(without, 2);                      // charts + summary
+        QVERIFY(pagesFor(50, 3, true) > without);  // + table page(s)
+        QVERIFY(pagesFor(500, 3, true) > pagesFor(50, 3, true));
+        QCOMPARE(pagesFor(0, 3, true), 3);         // "No rows to show" page
+    }
+
+    void pdfDataTableIsCapped()
+    {
+        // 2,000-row cap: 5,000 rows give as many pages as 2,000.
+        QCOMPARE(pagesFor(5000, 2, true), pagesFor(2000, 2, true));
+        // 14-column cap: 40 columns don't add table pages (only summary rows).
+        QCOMPARE(pagesFor(30, 40, true) - pagesFor(30, 40, false),
+                 pagesFor(30, 14, true) - pagesFor(30, 14, false));
+    }
+
+    void leftOutChartsAreNotWarnings()
+    {
+        QTemporaryDir dir;
+        Exporter e;
+        e.beginCardExport(3);
+        e.addCardImage(0, "Line", QVariant::fromValue(solid(10, 10, Qt::white)));
+        e.skipCard(1);                       // e.g. map without coordinates
+        e.skipCard(1);                       // twice: ignored
+        e.addCardImage(1, "Late", QVariant::fromValue(solid(10, 10, Qt::white))); // ignored
+        e.addCardImage(2, "Bar", QVariant::fromValue(solid(10, 10, Qt::white)));
+        QCOMPARE(e.receivedCards(), 3);
+        const QString zip = e.finishCardExport(QDir(dir.path()).filePath("a.zip"));
+        QCOMPARE(readZip(zip).names, QStringList({"a/01_Line.png", "a/02_Bar.png"}));
+        QVERIFY(e.lastError().isEmpty());
+
+        e.beginCardExport(2);
+        e.skipCard(0);
+        e.addCardImage(1, "Bar", QVariant::fromValue(solid(10, 10, Qt::white)));
+        const QString pdf = e.finishPdfExport(QDir(dir.path()).filePath("a.pdf"), nullptr, {});
+        QCOMPARE(pdfPageCount(pdf), 2);
+        QVERIFY(e.lastError().isEmpty());
+
+        // Everything left out: nothing to export.
+        QSignalSpy failed(&e, &Exporter::exportFailed);
+        e.beginCardExport(1);
+        e.skipCard(0);
+        QVERIFY(e.finishPdfExport(QDir(dir.path()).filePath("b.pdf"), nullptr, {}).isEmpty());
+        QCOMPARE(failed.count(), 1);
+    }
+
     void capturingResetsWhenExportEnds()
     {
         QTemporaryDir dir;
