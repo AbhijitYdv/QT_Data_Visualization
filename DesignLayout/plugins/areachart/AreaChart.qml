@@ -6,6 +6,15 @@ import QtCharts
 // The dashboard sets `backend` (a SeriesBackend) when it loads this file.
 ChartView {
     id: chart
+    // Light colours while the chart is captured for a PDF (set by PluginView).
+    property bool printTheme: false
+    readonly property QtObject theme: QtObject {
+        readonly property color axis: chart.printTheme ? "#b9c1c6" : "#2a3034"
+        readonly property color faint: chart.printTheme ? "#8a9399" : "#5a6369"
+        readonly property color grid: chart.printTheme ? "#e6e9eb" : "#262c30"
+        readonly property color muted: chart.printTheme ? "#5a6369" : "#8a9399"
+    }
+
     property QtObject backend
     readonly property bool isDate: backend ? backend.xIsDate : false
 
@@ -23,10 +32,10 @@ ChartView {
         id: axisX
         visible: !chart.isDate
         labelsPosition: CategoryAxis.AxisLabelsPositionOnValue
-        labelsColor: "#8a9399"
+        labelsColor: chart.theme.muted
         labelsFont.pixelSize: 10
-        gridLineColor: "#262c30"
-        color: "#2a3034"
+        gridLineColor: chart.theme.grid
+        color: chart.theme.axis
     }
 
     DateTimeAxis {
@@ -36,20 +45,20 @@ ChartView {
         max: new Date(chart.backend ? chart.backend.maxX : 1)
         format: "MMM d"
         tickCount: 6
-        labelsColor: "#8a9399"
+        labelsColor: chart.theme.muted
         labelsFont.pixelSize: 10
-        gridLineColor: "#262c30"
-        color: "#2a3034"
+        gridLineColor: chart.theme.grid
+        color: chart.theme.axis
     }
 
     CategoryAxis {
         id: axisY
         // Starts at 0 so the filled area means something (unless the data goes negative).
         labelsPosition: CategoryAxis.AxisLabelsPositionOnValue
-        labelsColor: "#8a9399"
+        labelsColor: chart.theme.muted
         labelsFont.pixelSize: 10
-        gridLineColor: "#262c30"
-        color: "#2a3034"
+        gridLineColor: chart.theme.grid
+        color: chart.theme.axis
     }
 
     AreaSeries {
@@ -76,7 +85,7 @@ ChartView {
         anchors.centerIn: parent
         visible: !chart.backend || chart.backend.pointCount === 0
         text: qsTr("Load a dataset to see this chart")
-        color: "#5a6369"
+        color: chart.theme.faint
         font.pixelSize: 13
     }
 

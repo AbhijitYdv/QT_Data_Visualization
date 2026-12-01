@@ -10,6 +10,16 @@ Item {
     id: root
     anchors.fill: parent
 
+    // Light colours while the chart is captured for a PDF (set by PluginView).
+    property bool printTheme: false
+    readonly property QtObject theme: QtObject {
+        readonly property color border2: root.printTheme ? "#d5dadd" : "#2f383d"
+        readonly property color faint: root.printTheme ? "#8a9399" : "#5a6369"
+        readonly property color hover: root.printTheme ? "#eef1f3" : "#22292d"
+        readonly property color muted: root.printTheme ? "#5a6369" : "#8a9399"
+        readonly property color text: root.printTheme ? "#1b2023" : "#e6e8ea"
+    }
+
     property QtObject backend
     // Set by the dashboard while it captures the map for an export.
     property bool exporting: false
@@ -58,12 +68,13 @@ Item {
                    ? qsTr(" · %1 outside the lower 48").arg(root.backend.outside) : "")
                 + (root.backend.missing > 0
                    ? qsTr(" · %1 without coordinates").arg(root.backend.missing) : "")
-        color: "#8a9399"
+        color: root.theme.muted
         font.pixelSize: 11
     }
 
     UsMapView {
         id: map
+        printTheme: root.printTheme
         anchors.top: pickers.visible ? pickers.bottom : parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -83,14 +94,14 @@ Item {
         width: tipText.implicitWidth + 16
         height: tipText.implicitHeight + 10
         radius: 4
-        color: "#22292d"
-        border.color: "#2f383d"
+        color: root.theme.hover
+        border.color: root.theme.border2
 
         Text {
             id: tipText
             anchors.centerIn: parent
             text: tip.body
-            color: "#e6e8ea"
+            color: root.theme.text
             font.pixelSize: 11
             lineHeight: 1.2
         }
@@ -103,7 +114,7 @@ Item {
               ? qsTr("Load a dataset with latitude and longitude")
               : qsTr("No latitude/longitude columns found.\nPick them above if they have other names.")
         horizontalAlignment: Text.AlignHCenter
-        color: "#5a6369"
+        color: root.theme.faint
         font.pixelSize: 13
     }
 

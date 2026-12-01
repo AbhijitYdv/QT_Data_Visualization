@@ -58,6 +58,8 @@ Rectangle {
         onClicked: {
             if (root.directKind !== "" && root.allCharts)
                 root.askWhereToSave(root.directKind, root.allApplicableCharts())
+            else if (root.directKind === "pdf")
+                root.askWhereToSave("pdf", root.activeCharts())
             else if (root.directKind !== "")
                 root.askWhereToSave(root.directKind, null)
             else
@@ -74,8 +76,9 @@ Rectangle {
                 onTriggered: root.askWhereToSave("zip", null)
             }
             MenuItem {
+                // Rendered off-screen in light colours (no flash on the dashboard).
                 text: qsTr("PDF report")
-                onTriggered: root.askWhereToSave("pdf", null)
+                onTriggered: root.askWhereToSave("pdf", root.activeCharts())
             }
         }
         MenuItem {
@@ -189,7 +192,9 @@ Rectangle {
             dataset: graphController.fileName,
             filter: filtered ? graphController.filterColumnName + " = " + graphController.filterValue
                              : "",
-            rows: graphController.tableModel.count
+            rows: graphController.tableModel.count,
+            xColumn: graphController.xColumnName,
+            yColumn: graphController.yColumnName
         }
     }
 
@@ -198,6 +203,16 @@ Rectangle {
         grabCards(function () {
             exporter.finishPdfExport(pdfFile, graphController.tableModel, info)
         }, summaryGrab())
+    }
+
+    // The dashboard's charts as [{ id, name }] (for PDFs, which are rendered off-screen).
+    function activeCharts() {
+        const ids = activeIds()
+        const charts = []
+        for (const plugin of pluginManager.plugins)
+            if (ids.indexOf(plugin.id) >= 0)
+                charts.push({ id: plugin.id, name: plugin.name })
+        return charts
     }
 
     // Plugin ids of the chart cards on the dashboard (pre-ticked in the dialog).
@@ -236,25 +251,13 @@ Rectangle {
         })
         const info = pdfInfo()
         exporter.capturing = true
+        stage.forPdf = kind === "pdf"
         stage.capture(list, function () {
-            if (kind !== "pdf") {
+            stage.forPdf = false
+            if (kind === "pdf")
+                exporter.finishPdfExport(file, graphController.tableModel, info)
+            else
                 exporter.finishCardExport(file)
-                return
-            }
-            // The PDF also gets the summary tiles from the dashboard.
-            const extras = summaryGrab()
-            if (extras.length === 0) {
-                exporter.finishPdfExport(file, graphController.tableModel, info)
-                return
-            }
-            const extra = extras[0]
-            const started = extra.item.grabToImage(function (result) {
-                extra.onImage(result.image)
-                exporter.finishPdfExport(file, graphController.tableModel, info)
-            }, Qt.size(Math.round(extra.item.width * root.scale2x),
-                       Math.round(extra.item.height * root.scale2x)))
-            if (!started)
-                exporter.finishPdfExport(file, graphController.tableModel, info)
         })
     }
 

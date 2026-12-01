@@ -129,7 +129,8 @@ void Exporter::beginCardExport(int expectedCards)
     setBusy(true);
 }
 
-void Exporter::addCardImage(int index, const QString &title, const QVariant &image)
+void Exporter::addCardImage(int index, const QString &title, const QVariant &image,
+                            const QString &caption)
 {
     if (index < 0 || index >= m_cards.size()) {
         qWarning() << "Exporter: card index" << index << "out of range" << m_cards.size();
@@ -139,6 +140,7 @@ void Exporter::addCardImage(int index, const QString &title, const QVariant &ima
     if (card.received)
         return; // a callback fired twice; keep the first
     card.title = title;
+    card.caption = caption;
     if (image.canConvert<QImage>())
         card.image = qvariant_cast<QImage>(image);
     card.received = true;
@@ -277,19 +279,29 @@ QString Exporter::withExtension(const QString &path, const QString &extension)
     return path + QLatin1Char('.') + extension;
 }
 
-QString Exporter::formatNumber(double value)
+QString Exporter::formatNumber(double value, int maxDecimals)
 {
     if (!std::isfinite(value))
         return QStringLiteral("–");
     const double magnitude = std::fabs(value);
-    if (magnitude != 0.0 && (magnitude >= 1e9 || magnitude < 1e-4))
+    if (magnitude != 0.0 && (magnitude >= 1e15 || magnitude < 1e-4))
         return QString::number(value, 'g', 4);
-    QString text = QString::number(value, 'f', 4);
-    while (text.endsWith(QLatin1Char('0')))
-        text.chop(1);
-    if (text.endsWith(QLatin1Char('.')))
-        text.chop(1);
+    // Fixed English format so files read the same everywhere: 1,550,000.25
+    static const QLocale english(QLocale::English, QLocale::UnitedStates);
+    QString text = english.toString(value, 'f', maxDecimals);
+    if (text.contains(QLatin1Char('.'))) {
+        while (text.endsWith(QLatin1Char('0')))
+            text.chop(1);
+        if (text.endsWith(QLatin1Char('.')))
+            text.chop(1);
+    }
     return text == QLatin1String("-0") ? QStringLiteral("0") : text;
+}
+
+QString Exporter::formatDate(const QDateTime &when)
+{
+    static const QLocale english(QLocale::English, QLocale::UnitedStates);
+    return english.toString(when, QStringLiteral("MMM d, yyyy, h:mm AP"));
 }
 
 void Exporter::setSummaryImage(const QVariant &image)
@@ -335,31 +347,36 @@ QFont pdfFont(double points, bool bold = false)
 }
 
 const QColor kInk(0x1b, 0x20, 0x23);
-const QColor kMuted(0x6b, 0x74, 0x7a);
+const QColor kMuted(0x5a, 0x63, 0x69);
 const QColor kRule(0xd5, 0xd9, 0xdc);
 const QColor kStripe(0xf3, 0xf5, 0xf6);
+const QColor kTile(0xf6, 0xf7, 0xf8);
 const QColor kAccent(0x4f, 0x9a, 0x86);
 
-void drawFooter(QPainter &p, const QRect &page, int pageNumber, int pageCount)
+void drawFooter(QPainter &p, const QRect &page, const QString &dataset, int pageNumber, int pageCount)
 {
     p.setFont(pdfFont(8));
     p.setPen(kMuted);
     const QRect footer(page.left(), page.bottom() - mm(5), page.width(), mm(5));
-    p.drawText(footer, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("DataScope"));
+    p.drawText(footer, Qt::AlignLeft | Qt::AlignVCenter,
+               dataset.isEmpty() ? QStringLiteral("DataScope")
+                                 : QStringLiteral("DataScope · %1").arg(dataset));
     p.drawText(footer, Qt::AlignRight | Qt::AlignVCenter,
                QObject::tr("Page %1 of %2").arg(pageNumber).arg(pageCount));
 }
 
 // Draws `image` as large as fits in `box`, centred, keeping its shape.
-void drawFitted(QPainter &p, const QRect &box, const QImage &image)
+// Returns where it went.
+QRect drawFitted(QPainter &p, const QRect &box, const QImage &image)
 {
     if (image.isNull() || box.width() <= 0 || box.height() <= 0)
-        return;
+        return QRect();
     const QSize size = image.size().scaled(box.size(), Qt::KeepAspectRatio);
     const QRect target(box.left() + (box.width() - size.width()) / 2,
                        box.top() + (box.height() - size.height()) / 2,
                        size.width(), size.height());
     p.drawImage(target, image);
+    return target;
 }
 
 } // namespace
@@ -395,8 +412,26 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
 
     const QString dataset = info.value(QStringLiteral("dataset")).toString();
     const QString filter = info.value(QStringLiteral("filter")).toString();
+    const QString xColumn = info.value(QStringLiteral("xColumn")).toString();
+    const QString yColumn = info.value(QStringLiteral("yColumn")).toString();
     const int rows = info.value(QStringLiteral("rows")).toInt();
-    const QVector<ColumnStats::ColumnSummary> summary = ColumnStats::summarize(model);
+    const QVector<ColumnStats::ColumnSummary> allColumns = ColumnStats::summarize(model);
+
+    // Summary table: measurements only; ID columns are listed in a note.
+    QVector<ColumnStats::ColumnSummary> summary;
+    QStringList idColumns;
+    for (const ColumnStats::ColumnSummary &c : allColumns) {
+        if (c.isId)
+            idColumns << c.name;
+        else
+            summary << c;
+    }
+    // Tiles for the Y column (when it is a number column).
+    const ColumnStats::ColumnSummary *yStats = nullptr;
+    for (const ColumnStats::ColumnSummary &c : allColumns) {
+        if (c.name == yColumn && c.stats.valid)
+            yStats = &c;
+    }
 
     // Saved through QSaveFile: an existing PDF is only replaced once the new one is complete.
     QSaveFile file(pdfPath);
@@ -419,16 +454,18 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
         return false;
     }
     p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.setRenderHint(QPainter::Antialiasing);
     const QRect page(0, 0, writer.width(), writer.height());
     const int footerSpace = mm(8);
+    const int contentBottom = page.height() - footerSpace;
+    auto lineHeightOf = [&](const QFont &f) { return QFontMetrics(f, &writer).height(); };
 
     // ---- Summary table layout (needed first, for the page count) ----
     const QStringList heads = {tr("Column"), tr("Count"), tr("Missing"), tr("Min"),
                                tr("Q1"), tr("Median"), tr("Q3"), tr("Max")};
-    p.setFont(pdfFont(9));
-    const int rowHeight = int(QFontMetrics(p.font(), &writer).height() * 1.7);
-    const int tableTop = mm(24); // below the page-2 heading
-    const int rowsPerPage = qMax(1, (page.height() - footerSpace - tableTop) / rowHeight - 1);
+    const int rowHeight = int(lineHeightOf(pdfFont(9)) * 1.7);
+    const int tableTop = mm(24); // below the heading and its note
+    const int rowsPerPage = qMax(1, (contentBottom - tableTop - mm(8)) / rowHeight - 1);
     const int tablePages = summary.isEmpty()
                                ? 1
                                : int((summary.size() + rowsPerPage - 1) / rowsPerPage);
@@ -440,82 +477,153 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
     const int tableRowsTotal = withTable ? model->rowCount() : 0;
     const int tableRows = qMin(tableRowsTotal, kMaxTableRows);
     const int tableColumns = withTable ? qMin(model->columnCount(), kMaxTableColumns) : 0;
-    p.setFont(pdfFont(7.5));
-    const int dataRowHeight = int(QFontMetrics(p.font(), &writer).height() * 1.5);
+    const int dataRowHeight = int(lineHeightOf(pdfFont(7.5)) * 1.5);
     const int dataTop = mm(16);
-    const int dataRowsPerPage = qMax(1, (page.height() - footerSpace - dataTop) / dataRowHeight - 1);
+    const int dataRowsPerPage = qMax(1, (contentBottom - dataTop) / dataRowHeight - 1);
     const int dataPages = withTable ? qMax(1, (tableRows + dataRowsPerPage - 1) / dataRowsPerPage) : 0;
 
     const int pageCount = chartPages + tablePages + dataPages;
 
-    // Lays out up to 4 charts in a 2 x 2 grid (1 chart: full width) between top and bottom.
-    const int chartBottom = page.height() - footerSpace;
-    const int gap = mm(4);
+    // ---- Chart grid: up to 4 charts (2 x 2), each with a caption below ----
+    const int gap = mm(5);
+    const QFont captionTitleFont = pdfFont(9.5, true);
+    const QFont captionFont = pdfFont(8);
+    const int captionHeight = lineHeightOf(captionTitleFont) + lineHeightOf(captionFont) + mm(2.5);
     auto drawChartGrid = [&](int first, int top) {
         const int n = qMin(kChartsPerPage, count - first);
         const int columns = n == 1 ? 1 : 2;
         const int gridRows = (n + columns - 1) / columns;
         const int cellWidth = (page.width() - gap * (columns - 1)) / columns;
-        const int cellHeight = (chartBottom - top - gap * (gridRows - 1)) / gridRows;
+        const int cellHeight = (contentBottom - top - gap * (gridRows - 1)) / gridRows;
         for (int k = 0; k < n; ++k) {
+            const Card *card = cards[first + k];
             const int r = k / columns;
             int left = (k % columns) * (cellWidth + gap);
             // A lone chart on the last row is centred.
             if (columns == 2 && k == n - 1 && n % 2 == 1)
                 left = (page.width() - cellWidth) / 2;
-            drawFitted(p, QRect(left, top + r * (cellHeight + gap), cellWidth, cellHeight),
-                       cards[first + k]->image);
+            const int cellTop = top + r * (cellHeight + gap);
+            const QRect imageBox(left, cellTop, cellWidth, cellHeight - captionHeight);
+            const QRect placed = drawFitted(p, imageBox, card->image);
+            // Thin frame, so a light chart doesn't float on the white page.
+            p.setPen(QPen(kRule, mm(0.2)));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(placed);
+
+            // Caption under the image, aligned with it.
+            int y = placed.bottom() + mm(1.5);
+            p.setPen(kInk);
+            p.setFont(captionTitleFont);
+            const QFontMetrics titleMetrics(captionTitleFont, &writer);
+            p.drawText(QRect(placed.left(), y, placed.width(), titleMetrics.height()),
+                       Qt::AlignLeft | Qt::AlignVCenter,
+                       titleMetrics.elidedText(card->title, Qt::ElideRight, placed.width()));
+            y += titleMetrics.height();
+            if (!card->caption.isEmpty()) {
+                p.setPen(kMuted);
+                p.setFont(captionFont);
+                const QFontMetrics metrics(captionFont, &writer);
+                p.drawText(QRect(placed.left(), y, placed.width(), metrics.height()),
+                           Qt::AlignLeft | Qt::AlignVCenter,
+                           metrics.elidedText(card->caption, Qt::ElideRight, placed.width()));
+            }
         }
     };
 
-    // ---- Page 1: header, summary tiles, first charts ----
+    // ---- Page 1: header ----
     int y = 0;
     p.setPen(kInk);
     p.setFont(pdfFont(18, true));
-    const int titleHeight = QFontMetrics(p.font(), &writer).height();
+    const int titleHeight = lineHeightOf(p.font());
     p.drawText(QRect(0, y, page.width(), titleHeight), Qt::AlignLeft | Qt::AlignVCenter,
                tr("DataScope export"));
-    y += titleHeight + mm(1.5);
+    y += titleHeight + mm(1);
 
-    p.setFont(pdfFont(10));
+    p.setFont(pdfFont(9.5));
     p.setPen(kMuted);
-    const QString when = QLocale().toString(now(), QLocale::LongFormat);
+    const int lineHeight = lineHeightOf(p.font());
+    const QString separator = QStringLiteral("   ·   ");
     const QStringList details = {
         tr("Dataset: %1").arg(dataset.isEmpty() ? tr("(none)") : dataset),
-        tr("Rows shown: %1").arg(QLocale().toString(rows)),
+        tr("Rows shown: %1").arg(formatNumber(rows)),
         tr("Filter: %1").arg(filter.isEmpty() ? tr("none") : filter),
-        tr("Exported: %1").arg(when),
+        tr("Exported: %1").arg(formatDate(now())),
     };
-    const int lineHeight = QFontMetrics(p.font(), &writer).height();
     p.drawText(QRect(0, y, page.width(), lineHeight), Qt::AlignLeft | Qt::AlignVCenter,
-               details.join(QStringLiteral("   ·   ")));
-    y += lineHeight + mm(2);
+               details.join(separator));
+    y += lineHeight;
+    QStringList columns;
+    if (!xColumn.isEmpty())
+        columns << tr("X: %1").arg(xColumn);
+    if (!yColumn.isEmpty())
+        columns << tr("Y: %1").arg(yColumn);
+    if (!columns.isEmpty()) {
+        p.drawText(QRect(0, y, page.width(), lineHeight), Qt::AlignLeft | Qt::AlignVCenter,
+                   tr("Columns: %1").arg(columns.join(separator)));
+        y += lineHeight;
+    }
+    y += mm(1.5);
     p.setPen(QPen(kAccent, mm(0.4)));
     p.drawLine(0, y, page.width(), y);
     y += mm(4);
 
-    if (!m_summaryImage.isNull()) {
-        const int maxHeight = int((chartBottom - y) * 0.18);
+    // ---- Page 1: summary tiles (text, not a screenshot) ----
+    if (yStats) {
+        const QList<QPair<QString, QString>> tiles = {
+            {tr("Rows shown"), formatNumber(rows)},
+            {tr("Min · %1").arg(yColumn), formatNumber(yStats->stats.min)},
+            {tr("Max · %1").arg(yColumn), formatNumber(yStats->stats.max)},
+            {tr("Average · %1").arg(yColumn), formatNumber(yStats->stats.mean, 2)},
+            {tr("Median · %1").arg(yColumn), formatNumber(yStats->stats.median)},
+        };
+        const int tileGap = mm(3);
+        const int tileWidth = (page.width() - tileGap * int(tiles.size() - 1)) / int(tiles.size());
+        const QFont labelFont = pdfFont(8);
+        const QFont valueFont = pdfFont(14, true);
+        const int tileHeight = lineHeightOf(labelFont) + lineHeightOf(valueFont) + mm(4);
+        for (int i = 0; i < tiles.size(); ++i) {
+            const QRect tile(i * (tileWidth + tileGap), y, tileWidth, tileHeight);
+            p.setPen(Qt::NoPen);
+            p.setBrush(kTile);
+            p.drawRoundedRect(tile, mm(1), mm(1));
+            const QRect inner = tile.adjusted(mm(3), mm(2), -mm(3), -mm(2));
+            p.setFont(labelFont);
+            p.setPen(kMuted);
+            const QFontMetrics labelMetrics(labelFont, &writer);
+            p.drawText(QRect(inner.left(), inner.top(), inner.width(), labelMetrics.height()),
+                       Qt::AlignLeft | Qt::AlignVCenter,
+                       labelMetrics.elidedText(tiles[i].first, Qt::ElideRight, inner.width()));
+            p.setFont(valueFont);
+            p.setPen(kInk);
+            p.drawText(QRect(inner.left(), inner.top() + labelMetrics.height(), inner.width(),
+                             lineHeightOf(valueFont)),
+                       Qt::AlignLeft | Qt::AlignVCenter, tiles[i].second);
+        }
+        p.setBrush(Qt::NoBrush);
+        y += tileHeight + mm(5);
+    } else if (!m_summaryImage.isNull()) {
+        const int maxHeight = int((contentBottom - y) * 0.15);
         const QSize size = m_summaryImage.size().scaled(page.width(), maxHeight, Qt::KeepAspectRatio);
         drawFitted(p, QRect(0, y, page.width(), size.height()), m_summaryImage);
-        y += size.height() + mm(4);
+        y += size.height() + mm(5);
     }
+
     drawChartGrid(0, y);
-    drawFooter(p, page, 1, pageCount);
+    drawFooter(p, page, dataset, 1, pageCount);
 
     // ---- More charts, 4 to a page ----
     for (int chartPage = 1; chartPage < chartPages; ++chartPage) {
         writer.newPage();
         p.setPen(kInk);
         p.setFont(pdfFont(14, true));
-        const int headingHeight = QFontMetrics(p.font(), &writer).height();
+        const int headingHeight = lineHeightOf(p.font());
         p.drawText(QRect(0, 0, page.width(), headingHeight), Qt::AlignLeft | Qt::AlignVCenter,
                    tr("Charts (continued)"));
         drawChartGrid(chartPage * kChartsPerPage, headingHeight + mm(4));
-        drawFooter(p, page, 1 + chartPage, pageCount);
+        drawFooter(p, page, dataset, 1 + chartPage, pageCount);
     }
 
-    // ---- Page 2 on: five-number summary ----
+    // ---- Five-number summary ----
     const int firstWidth = int(page.width() * 0.28);
     const int otherWidth = (page.width() - firstWidth) / int(heads.size() - 1);
     auto cellRect = [&](int column, int top) {
@@ -528,9 +636,10 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
 
     for (int tablePage = 0; tablePage < tablePages; ++tablePage) {
         writer.newPage();
+        const int pageNumber = chartPages + 1 + tablePage;
         p.setPen(kInk);
         p.setFont(pdfFont(14, true));
-        const int headingHeight = QFontMetrics(p.font(), &writer).height();
+        const int headingHeight = lineHeightOf(p.font());
         p.drawText(QRect(0, 0, page.width(), headingHeight), textAlign,
                    tablePage == 0 ? tr("Five-number summary")
                                   : tr("Five-number summary (continued)"));
@@ -541,15 +650,18 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
                    tr("Number columns of the %1 rows shown%2. Missing counts empty cells and "
                       "text that isn't a number. Quartiles use linear interpolation, as in "
                       "pandas and Excel's QUARTILE.INC.")
-                       .arg(QLocale().toString(rows),
+                       .arg(formatNumber(rows),
                             filter.isEmpty() ? QString() : tr(" (filter: %1)").arg(filter)));
 
         if (summary.isEmpty()) {
             p.setPen(kInk);
             p.setFont(pdfFont(11));
             p.drawText(QRect(0, tableTop, page.width(), rowHeight), textAlign,
-                       tr("This dataset has no number columns, so there is nothing to summarise."));
-            drawFooter(p, page, chartPages + 1, pageCount);
+                       idColumns.isEmpty()
+                           ? tr("This dataset has no number columns, so there is nothing to summarise.")
+                           : tr("The only number columns are IDs (%1), so there is nothing to summarise.")
+                                 .arg(idColumns.join(QStringLiteral(", "))));
+            drawFooter(p, page, dataset, pageNumber, pageCount);
             break;
         }
 
@@ -576,8 +688,8 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
             p.drawText(nameRect, textAlign, metrics.elidedText(s.name, Qt::ElideRight, nameRect.width()));
             const bool has = s.stats.valid;
             const QStringList cells = {
-                QLocale().toString(s.count),
-                QLocale().toString(s.missing),
+                formatNumber(s.count),
+                formatNumber(s.missing),
                 has ? formatNumber(s.stats.min) : QStringLiteral("–"),
                 has ? formatNumber(s.stats.q1) : QStringLiteral("–"),
                 has ? formatNumber(s.stats.median) : QStringLiteral("–"),
@@ -590,30 +702,41 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
         }
         p.setPen(QPen(kRule, mm(0.2)));
         p.drawLine(0, top, page.width(), top);
-        drawFooter(p, page, chartPages + 1 + tablePage, pageCount);
+
+        // Note on the last table page: which ID columns were left out.
+        if (tablePage == tablePages - 1 && !idColumns.isEmpty()) {
+            p.setPen(kMuted);
+            p.setFont(pdfFont(8.5));
+            p.drawText(QRect(0, top + mm(2), page.width(), lineHeight * 2),
+                       textAlign | Qt::TextWordWrap,
+                       tr("Left out as ID columns (identifiers, not measurements): %1")
+                           .arg(idColumns.join(QStringLiteral(", "))));
+        }
+        drawFooter(p, page, dataset, pageNumber, pageCount);
     }
 
-    // ---- Data table pages ----
+    // ---- Data table pages (info "includeTable") ----
     for (int dataPage = 0; dataPage < dataPages; ++dataPage) {
         writer.newPage();
+        const int pageNumber = chartPages + tablePages + 1 + dataPage;
         p.setPen(kInk);
         p.setFont(pdfFont(14, true));
-        const int headingHeight = QFontMetrics(p.font(), &writer).height();
+        const int headingHeight = lineHeightOf(p.font());
         p.drawText(QRect(0, 0, page.width(), headingHeight), Qt::AlignLeft | Qt::AlignVCenter,
                    dataPage == 0 ? tr("Data table") : tr("Data table (continued)"));
         if (dataPage == 0) {
             QStringList notes;
             notes << tr("%1 rows shown%2, in the dashboard's sort order.")
-                         .arg(QLocale().toString(tableRowsTotal),
+                         .arg(formatNumber(tableRowsTotal),
                               filter.isEmpty() ? QString() : tr(" (filter: %1)").arg(filter));
             if (tableRows < tableRowsTotal)
-                notes << tr("Only the first %1 rows are included.").arg(QLocale().toString(tableRows));
+                notes << tr("Only the first %1 rows are included.").arg(formatNumber(tableRows));
             if (tableColumns < model->columnCount())
                 notes << tr("Only the first %1 of %2 columns fit.").arg(tableColumns).arg(model->columnCount());
             p.setFont(pdfFont(9));
             p.setPen(kMuted);
-            p.drawText(QRect(0, headingHeight + mm(1), page.width(), lineHeight), Qt::AlignLeft | Qt::AlignVCenter,
-                       notes.join(QLatin1Char(' ')));
+            p.drawText(QRect(0, headingHeight + mm(1), page.width(), lineHeight),
+                       Qt::AlignLeft | Qt::AlignVCenter, notes.join(QLatin1Char(' ')));
         }
 
         if (tableRows == 0) {
@@ -621,7 +744,7 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
             p.setFont(pdfFont(11));
             p.drawText(QRect(0, dataTop, page.width(), dataRowHeight), Qt::AlignLeft | Qt::AlignVCenter,
                        tr("No rows to show."));
-            drawFooter(p, page, chartPages + tablePages + 1, pageCount);
+            drawFooter(p, page, dataset, pageNumber, pageCount);
             break;
         }
 
@@ -669,7 +792,7 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
         }
         p.setPen(QPen(kRule, mm(0.2)));
         p.drawLine(0, top, page.width(), top);
-        drawFooter(p, page, chartPages + tablePages + 1 + dataPage, pageCount);
+        drawFooter(p, page, dataset, pageNumber, pageCount);
     }
 
     if (!p.end()) {

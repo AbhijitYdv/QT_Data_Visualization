@@ -1,6 +1,7 @@
 #include "columnstats.h"
 
 #include <QAbstractItemModel>
+#include <QStringList>
 
 #include <algorithm>
 #include <cmath>
@@ -49,7 +50,38 @@ FiveNumber fiveNumber(QVector<double> values)
     out.median = quantile(values, 0.5);
     out.q3 = quantile(values, 0.75);
     out.max = values.last();
+    double sum = 0.0;
+    for (const double v : values)
+        sum += v;
+    out.mean = sum / double(values.size());
     return out;
+}
+
+bool looksLikeIdName(const QString &name)
+{
+    const QString n = name.trimmed().toLower();
+    static const QStringList exact = {QStringLiteral("id"), QStringLiteral("#"),
+                                      QStringLiteral("index"), QStringLiteral("idx"),
+                                      QStringLiteral("row"), QStringLiteral("row #"),
+                                      QStringLiteral("row id"), QStringLiteral("rowid"),
+                                      QStringLiteral("row_id"), QStringLiteral("row number"),
+                                      QStringLiteral("key"), QStringLiteral("uuid")};
+    return exact.contains(n) || n.endsWith(QLatin1String("_id"))
+           || n.endsWith(QLatin1String(" id"));
+}
+
+bool looksLikeRowNumbers(const QVector<double> &values)
+{
+    if (values.size() < 3)
+        return false;
+    const double start = values.first();
+    if (start != 0.0 && start != 1.0)
+        return false;
+    for (qsizetype i = 0; i < values.size(); ++i) {
+        if (values[i] != start + double(i))
+            return false;
+    }
+    return true;
 }
 
 QVector<ColumnSummary> summarize(const QAbstractItemModel *model)
@@ -81,6 +113,8 @@ QVector<ColumnSummary> summarize(const QAbstractItemModel *model)
                 ++column.missing;
         }
         column.count = int(values.size());
+        column.isId = looksLikeIdName(column.name)
+                      || (column.missing == 0 && looksLikeRowNumbers(values));
         column.stats = fiveNumber(std::move(values));
         out << column;
     }

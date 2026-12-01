@@ -13,6 +13,20 @@ Item {
     id: root
     anchors.fill: parent
 
+    // Light colours while the chart is captured for a PDF (set by PluginView).
+    property bool printTheme: false
+    readonly property QtObject theme: QtObject {
+        readonly property color border: root.printTheme ? "#c5ccd1" : "#3a4348"
+        readonly property color faint: root.printTheme ? "#8a9399" : "#5a6369"
+        readonly property color faint2: root.printTheme ? "#aab2b8" : "#4a5358"
+        readonly property color hover: root.printTheme ? "#eef1f3" : "#22292d"
+        readonly property color muted2: root.printTheme ? "#4a5358" : "#aab2b8"
+        readonly property color panel: root.printTheme ? "#ffffff" : "#151a1d"
+        readonly property color surface: root.printTheme ? "#ffffff" : "#1b2023"
+        readonly property color text: root.printTheme ? "#1b2023" : "#e6e8ea"
+        readonly property color text2: root.printTheme ? "#2a3034" : "#c9ced2"
+    }
+
     property QtObject backend
     // Set by the dashboard while it captures the chart for an export.
     property bool exporting: false
@@ -20,7 +34,7 @@ Item {
     // Not called `palette`: that name is taken by Item (Qt 6.12 warns).
     readonly property var sliceColors: ["#4f9a86", "#c0874f", "#5b8cc4", "#b46aa8",
                                     "#c9b458", "#6aa86f", "#c4655b"]
-    readonly property color otherColor: "#4a5358"
+    readonly property color otherColor: root.theme.faint2
 
     function fmt(v) {
         return Number(v.toPrecision(5)).toLocaleString(Qt.locale(), "f",
@@ -37,7 +51,7 @@ Item {
             const slice = pie.append(qsTr("%1  %2%").arg(b.labels[i]).arg(share), b.values[i])
             const isOther = b.hasOther && i === b.labels.length - 1
             slice.color = isOther ? root.otherColor : root.sliceColors[i % root.sliceColors.length]
-            slice.borderColor = "#1b2023"
+            slice.borderColor = root.theme.surface
             slice.borderWidth = 2
             slice.exploded = i === b.highlight
             slice.explodeDistanceFactor = 0.12
@@ -88,7 +102,7 @@ Item {
         margins.left: 0
         margins.right: 0
         legend.alignment: Qt.AlignRight
-        legend.labelColor: "#aab2b8"
+        legend.labelColor: root.theme.muted2
         legend.font.pixelSize: 11
         legend.visible: pie.count > 0
 
@@ -187,7 +201,7 @@ Item {
             text: root.headline
             color: root.showsAllGroups
                    ? root.sliceColors[Math.max(0, root.backend.highlight) % root.sliceColors.length]
-                   : "#aab2b8"
+                   : root.theme.muted2
             font.pixelSize: 11
             elide: Text.ElideRight
         }
@@ -200,14 +214,14 @@ Item {
             width: moreLabel.implicitWidth + 16
             height: 22
             radius: 3
-            color: moreMouse.containsMouse ? "#22292d" : "transparent"
-            border.color: root.insightsOpen ? "#4f9a86" : "#3a4348"
+            color: moreMouse.containsMouse ? root.theme.hover : "transparent"
+            border.color: root.insightsOpen ? "#4f9a86" : root.theme.border
 
             Text {
                 id: moreLabel
                 anchors.centerIn: parent
                 text: root.insightsOpen ? qsTr("Show less ▴") : qsTr("Show more ▾")
-                color: "#c9ced2"
+                color: root.theme.text2
                 font.pixelSize: 11
             }
 
@@ -231,8 +245,8 @@ Item {
         visible: root.insightsOpen && !root.exporting && root.details.length > 0
         height: detailColumn.implicitHeight + 16
         radius: 4
-        color: "#151a1d"
-        border.color: "#3a4348"
+        color: root.theme.panel
+        border.color: root.theme.border
         z: 10
 
         Column {
@@ -245,7 +259,7 @@ Item {
 
             Text {
                 text: qsTr("Insights")
-                color: "#e6e8ea"
+                color: root.theme.text
                 font.pixelSize: 12
                 font.bold: true
             }
@@ -255,7 +269,7 @@ Item {
                 Text {
                     width: detailColumn.width
                     text: "• " + modelData
-                    color: "#aab2b8"
+                    color: root.theme.muted2
                     font.pixelSize: 11
                     wrapMode: Text.Wrap
                 }
@@ -269,7 +283,7 @@ Item {
         text: !root.backend || root.backend.rowCount === 0 ? qsTr("Load a dataset to see this chart")
               : root.backend.groupOptions.length === 0 ? qsTr("No text column to group by")
               : qsTr("Nothing to show for this column")
-        color: "#5a6369"
+        color: root.theme.faint
         font.pixelSize: 13
     }
 

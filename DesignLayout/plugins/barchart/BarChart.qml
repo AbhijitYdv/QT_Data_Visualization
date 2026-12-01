@@ -5,6 +5,15 @@ import QtCharts
 // The dashboard sets `backend` (a BarBackend) when it loads this file.
 ChartView {
     id: chart
+    // Light colours while the chart is captured for a PDF (set by PluginView).
+    property bool printTheme: false
+    readonly property QtObject theme: QtObject {
+        readonly property color axis: chart.printTheme ? "#b9c1c6" : "#2a3034"
+        readonly property color faint: chart.printTheme ? "#8a9399" : "#5a6369"
+        readonly property color grid: chart.printTheme ? "#e6e9eb" : "#262c30"
+        readonly property color muted: chart.printTheme ? "#5a6369" : "#8a9399"
+    }
+
     property QtObject backend
 
     anchors.fill: parent
@@ -24,20 +33,20 @@ ChartView {
         axisX: BarCategoryAxis {
             id: axisX
             categories: chart.backend ? chart.backend.labels : []
-            labelsColor: "#8a9399"
+            labelsColor: chart.theme.muted
             labelsFont.pixelSize: 10
             gridVisible: false
-            color: "#2a3034"
+            color: chart.theme.axis
         }
 
         // Bars start from 0 (unless the data goes negative), round ticks.
         axisY: CategoryAxis {
             id: axisY
             labelsPosition: CategoryAxis.AxisLabelsPositionOnValue
-            labelsColor: "#8a9399"
+            labelsColor: chart.theme.muted
             labelsFont.pixelSize: 10
-            gridLineColor: "#262c30"
-            color: "#2a3034"
+            gridLineColor: chart.theme.grid
+            color: chart.theme.axis
         }
 
         BarSet {
@@ -52,7 +61,7 @@ ChartView {
         anchors.centerIn: parent
         visible: !chart.backend || chart.backend.pointCount === 0
         text: qsTr("Load a dataset to see this chart")
-        color: "#5a6369"
+        color: chart.theme.faint
         font.pixelSize: 13
     }
 

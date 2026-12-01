@@ -288,8 +288,10 @@ private slots:
         QTest::newRow("negative") << -7.5 << "-7.5";
         QTest::newRow("zero") << 0.0 << "0";
         QTest::newRow("tiny negative rounds") << -0.00004 << "-4e-05";
-        QTest::newRow("big") << 2.5e10 << "2.5e+10";
-        QTest::newRow("million") << 1234567.0 << "1234567";
+        QTest::newRow("big") << 2.5e10 << "25,000,000,000";
+        QTest::newRow("huge") << 2.5e16 << "2.5e+16";
+        QTest::newRow("million") << 1234567.0 << "1,234,567";
+        QTest::newRow("grouped decimals") << -1550000.25 << "-1,550,000.25";
         QTest::newRow("nan") << std::numeric_limits<double>::quiet_NaN() << "–";
     }
     void formatNumber()
@@ -297,6 +299,21 @@ private slots:
         QFETCH(double, value);
         QFETCH(QString, text);
         QCOMPARE(Exporter::formatNumber(value), text);
+    }
+
+    void formatNumberDecimals()
+    {
+        QCOMPARE(Exporter::formatNumber(1129363.636363, 2), QString("1,129,363.64"));
+        QCOMPARE(Exporter::formatNumber(2.5, 0), QString("3"));      // rounds half away from zero
+        QCOMPARE(Exporter::formatNumber(1200.0, 0), QString("1,200")); // no "." to trim: zeros stay
+    }
+
+    void formatDate()
+    {
+        QCOMPARE(Exporter::formatDate(QDateTime(QDate(2026, 12, 1), QTime(10, 59))),
+                 QString("Dec 1, 2026, 10:59 AM"));
+        QCOMPARE(Exporter::formatDate(QDateTime(QDate(2026, 3, 9), QTime(15, 5))),
+                 QString("Mar 9, 2026, 3:05 PM"));
     }
 
     void pdfTwoPages()

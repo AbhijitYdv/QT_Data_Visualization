@@ -11,6 +11,18 @@ Item {
     id: root
     anchors.fill: parent
 
+    // Light colours while the chart is captured for a PDF (set by PluginView).
+    property bool printTheme: false
+    readonly property QtObject theme: QtObject {
+        readonly property color axis: root.printTheme ? "#b9c1c6" : "#2a3034"
+        readonly property color border2: root.printTheme ? "#d5dadd" : "#2f383d"
+        readonly property color faint: root.printTheme ? "#8a9399" : "#5a6369"
+        readonly property color grid: root.printTheme ? "#e6e9eb" : "#262c30"
+        readonly property color hover: root.printTheme ? "#eef1f3" : "#22292d"
+        readonly property color muted: root.printTheme ? "#5a6369" : "#8a9399"
+        readonly property color text: root.printTheme ? "#1b2023" : "#e6e8ea"
+    }
+
     property QtObject backend
     // Set by the dashboard while it captures the chart for an export.
     property bool exporting: false
@@ -77,10 +89,10 @@ Item {
         CategoryAxis {
             id: axisX
             labelsPosition: CategoryAxis.AxisLabelsPositionOnValue
-            labelsColor: "#8a9399"
+            labelsColor: root.theme.muted
             labelsFont.pixelSize: 10
             gridVisible: false
-            color: "#2a3034"
+            color: root.theme.axis
         }
 
         ValueAxis {
@@ -89,10 +101,10 @@ Item {
             max: root.yAxis.max
             tickCount: root.yAxis.ticks
             labelFormat: "%d"
-            labelsColor: "#8a9399"
+            labelsColor: root.theme.muted
             labelsFont.pixelSize: 10
-            gridLineColor: "#262c30"
-            color: "#2a3034"
+            gridLineColor: root.theme.grid
+            color: root.theme.axis
         }
 
         AreaSeries {
@@ -124,7 +136,7 @@ Item {
             anchors.centerIn: parent
             visible: root.hist.bins === 0
             text: qsTr("Load a dataset to see this chart")
-            color: "#5a6369"
+            color: root.theme.faint
             font.pixelSize: 13
         }
     }
@@ -138,14 +150,14 @@ Item {
         width: hoverLabel.implicitWidth + 16
         height: hoverLabel.implicitHeight + 10
         radius: 4
-        color: "#22292d"
-        border.color: "#2f383d"
+        color: root.theme.hover
+        border.color: root.theme.border2
 
         Text {
             id: hoverLabel
             anchors.centerIn: parent
             text: root.hoverText
-            color: "#e6e8ea"
+            color: root.theme.text
             font.pixelSize: 11
         }
     }
@@ -164,7 +176,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Bins")
-            color: "#8a9399"
+            color: root.theme.muted
             font.pixelSize: 11
         }
 
@@ -184,7 +196,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: root.hist.bins
-            color: "#e6e8ea"
+            color: root.theme.text
             font.pixelSize: 11
         }
 
@@ -193,7 +205,7 @@ Item {
             readonly property bool manual: root.backend && root.backend.bins > 0
             text: manual ? qsTr("Auto") : qsTr("(auto)")
             color: manual
-                   ? (autoMouse.containsMouse ? "#e6e8ea" : "#4f9a86") : "#5a6369"
+                   ? (autoMouse.containsMouse ? root.theme.text : "#4f9a86") : root.theme.faint
             font.pixelSize: 11
 
             MouseArea {

@@ -18,12 +18,16 @@
 class UsMapView : public QQuickPaintedItem
 {
     Q_OBJECT
+    // Light colours (for PDF exports); redraws the cached outlines when changed.
+    Q_PROPERTY(bool printTheme READ printTheme WRITE setPrintTheme NOTIFY printThemeChanged)
     Q_PROPERTY(int pointCount READ pointCount NOTIFY pointsChanged)
     Q_PROPERTY(int hoveredRow READ hoveredRow NOTIFY hoverChanged)       // table row, or -1
     Q_PROPERTY(QString hoveredState READ hoveredState NOTIFY hoverChanged)
     Q_PROPERTY(QPointF hoverPosition READ hoverPosition NOTIFY hoverChanged)
 
 public:
+    bool printTheme() const { return m_printTheme; }
+    void setPrintTheme(bool on);
     explicit UsMapView(QQuickItem *parent = nullptr);
 
     // lonLat: x = longitude, y = latitude; rows: the table row of each point.
@@ -37,6 +41,7 @@ public:
     void paint(QPainter *painter) override;
 
 signals:
+    void printThemeChanged();
     void pointsChanged();
     void hoverChanged();
 
@@ -55,6 +60,7 @@ private:
     QVector<int> m_rows;
     QTransform m_toScreen;        // map units -> item pixels
     QHash<quint64, QVector<int>> m_grid; // cell -> point indexes
+    bool m_printTheme = false;
     QImage m_statesImage;         // cached outlines at the current size
 
     int m_hoverIndex = -1;

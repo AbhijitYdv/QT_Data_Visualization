@@ -12,12 +12,12 @@ constexpr double kCell = 12.0;       // hover grid cell, px
 constexpr double kHoverRadius = 6.0; // px
 constexpr int kMaxDrawn = 20000;     // more points are drawn as an even sample
 
-const QColor kStateFill("#232a2e");
-const QColor kStateBorder("#3a444a");
-const QColor kStateHover("#2a3236");
-const QColor kDot("#4f9a86");
-const QColor kDotBorder("#171b1e");
-const QColor kHoverRing("#e6e8ea");
+// Dark (screen) and light (PDF) colours.
+struct MapColors { QColor stateFill, stateBorder, stateHover, dot, dotBorder, hoverRing; };
+const MapColors kDark{QColor("#232a2e"), QColor("#3a444a"), QColor("#2a3236"),
+                      QColor("#4f9a86"), QColor("#171b1e"), QColor("#e6e8ea")};
+const MapColors kLight{QColor("#eef1f3"), QColor("#b9c1c6"), QColor("#e2e7ea"),
+                       QColor("#2f7f6b"), QColor("#ffffff"), QColor("#1b2023")};
 
 } // namespace
 
@@ -87,17 +87,19 @@ void UsMapView::updateLayout()
     m_statesImage = QImage((size() * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
     m_statesImage.setDevicePixelRatio(dpr);
     m_statesImage.fill(Qt::transparent);
+    const MapColors &colors = m_printTheme ? kLight : kDark;
     QPainter p(&m_statesImage);
     p.setRenderHint(QPainter::Antialiasing);
     p.setTransform(m_toScreen);
-    p.setPen(QPen(kStateBorder, 0.8 / scale)); // 0.8 px whatever the zoom
-    p.setBrush(kStateFill);
+    p.setPen(QPen(colors.stateBorder, 0.8 / scale)); // 0.8 px whatever the zoom
+    p.setBrush(colors.stateFill);
     for (const UsMap::State &state : outline.states)
         p.drawPath(state.path);
 }
 
 void UsMapView::paint(QPainter *painter)
 {
+    const MapColors &colors = m_printTheme ? kLight : kDark;
     painter->setRenderHint(QPainter::Antialiasing);
     if (!m_statesImage.isNull())
         painter->drawImage(QPointF(0, 0), m_statesImage);
@@ -107,8 +109,8 @@ void UsMapView::paint(QPainter *painter)
     if (m_hoverIndex < 0 && m_hoverStateIndex >= 0) {
         painter->save();
         painter->setTransform(m_toScreen, true);
-        painter->setPen(QPen(kDot, 1.2 / m_toScreen.m11()));
-        painter->setBrush(kStateHover);
+        painter->setPen(QPen(colors.dot, 1.2 / m_toScreen.m11()));
+        painter->setBrush(colors.stateHover);
         painter->drawPath(outline.states.at(m_hoverStateIndex).path);
         painter->restore();
     }
@@ -117,16 +119,16 @@ void UsMapView::paint(QPainter *painter)
     const int n = static_cast<int>(m_screen.size());
     const double r = n > 10000 ? 1.6 : n > 2000 ? 2.5 : 3.5;
     const int step = std::max(1, n / kMaxDrawn);
-    QColor fill = kDot;
+    QColor fill = colors.dot;
     fill.setAlphaF(n > 2000 ? 0.6 : 0.9);
-    painter->setPen(n > 2000 ? Qt::NoPen : QPen(kDotBorder, 1.0));
+    painter->setPen(n > 2000 ? Qt::NoPen : QPen(colors.dotBorder, 1.0));
     painter->setBrush(fill);
     for (int i = 0; i < n; i += step)
         painter->drawEllipse(m_screen.at(i), r, r);
 
     if (m_hoverIndex >= 0) {
-        painter->setPen(QPen(kHoverRing, 2.0));
-        painter->setBrush(kDot);
+        painter->setPen(QPen(colors.hoverRing, 2.0));
+        painter->setBrush(colors.dot);
         painter->drawEllipse(m_screen.at(m_hoverIndex), r + 2.5, r + 2.5);
     }
 }
@@ -185,4 +187,15 @@ void UsMapView::hoverLeaveEvent(QHoverEvent *event)
     m_hoverState.clear();
     emit hoverChanged();
     update();
+}
+
+void UsMapView::setPrintTheme(bool on)
+{
+    if (m_printTheme == on)
+        return;
+    m_printTheme = on;
+    m_statesImage = QImage(); // redrawn with the new colours
+    updateLayout();
+    update();
+    emit printThemeChanged();
 }

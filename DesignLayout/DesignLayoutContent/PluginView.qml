@@ -16,6 +16,9 @@ Item {
     property QtObject backend: null
     // True once the plugin's view is loaded and has its backend (used by ExportStage).
     readonly property bool ready: loader.status === Loader.Ready && backend !== null
+    // Light colours for PDF exports (ExportStage sets it; views that declare
+    // `printTheme` follow it).
+    property bool printTheme: false
 
     // Reading `count` makes this re-check whenever plugins are (re)loaded.
     readonly property bool available: pluginManager.count >= 0 && pluginManager.has(pluginId)
@@ -44,6 +47,9 @@ Item {
                 if ("filterValue" in b)
                     b.filterValue = Qt.binding(() => graphController.filterValue)
             }
+            // Theme first, so the view's first draw already uses the right colours.
+            if ("printTheme" in item)
+                item.printTheme = Qt.binding(() => root.printTheme)
             root.backend = b
             item.backend = b
             if ("exporting" in item)
