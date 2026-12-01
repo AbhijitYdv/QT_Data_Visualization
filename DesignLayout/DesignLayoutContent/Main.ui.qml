@@ -70,12 +70,13 @@ Rectangle {
                 text: qsTr("Load dataset")
             }
 
-            // Exports each chart card shown as a PNG (logic in ExportButton.qml)
+            // Export menu: charts as a PNG zip, or a PDF report (logic in ExportButton.qml)
             ExportButton {
                 id: exportButton
                 text: qsTr("Export snapshot")
                 cards: [mapCard, lineCard, barCard, areaCard,
                     histogramCard, pieCard, scatterCard]
+                summaryItem: summaryCards
             }
         }
 

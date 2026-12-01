@@ -11,6 +11,8 @@ Item {
     anchors.fill: parent
 
     property QtObject backend
+    // Set by the dashboard while it captures the map for an export.
+    property bool exporting: false
 
     function reload() {
         if (root.backend)
@@ -23,7 +25,7 @@ Item {
         anchors.left: parent.left
         anchors.margins: 8
         spacing: 12
-        visible: root.backend && root.backend.numberColumns.length > 0
+        visible: root.backend && root.backend.numberColumns.length > 0 && !root.exporting
 
         ColumnPicker {
             width: 150

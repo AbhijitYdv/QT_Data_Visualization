@@ -22,4 +22,6 @@ qt6_add_qml_module(DesignLayoutContent
         "DataTable.qml"
         "PluginView.qml"
         "ExportButton.qml"
+        "ExportChartsDialog.qml"
+        "ExportStage.qml"
 )

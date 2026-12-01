@@ -1,14 +1,22 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 
-// Header button that exports every chart card on screen as its own PNG (2x),
-// into a new folder DataScope_<dataset>_<time>/ (files written by `exporter`).
-//   ExportButton { cards: [lineCard, barCard, ...] }
-// Hidden cards are skipped. Next steps turn this into a zip and add a PDF menu.
+// Header button with an export menu (files written by `exporter`):
+//   Current dashboard > PNG images (.zip) / PDF report
+//       the chart cards shown (hidden ones are skipped)
+//   Choose charts…
+//       any installed charts, on the dashboard or not, no limit
+//       (ExportChartsDialog picks them, ExportStage renders them off-screen)
+// PNG: each chart its own PNG at 2x, in one zip holding DataScope_<dataset>_<time>/.
+// PDF: header, summary tiles and charts (4 a page), then the five-number summary.
+// While charts are captured, exporter.capturing hides their controls.
+//   ExportButton { cards: [lineCard, barCard, ...]; summaryItem: summaryCards }
 Rectangle {
     id: root
     property string text: qsTr("Export snapshot")
     property list<Item> cards
+    property Item summaryItem: null
     property real scale2x: 2
 
     readonly property bool canExport: !exporter.busy && !graphController.loading
@@ -17,14 +25,15 @@ Rectangle {
     width: label.implicitWidth + 28
     height: 34
     radius: 4
-    color: mouse.pressed ? "#22292d" : (mouse.containsMouse ? "#20262a" : "#1b2023")
-    border.color: mouse.containsMouse && canExport ? "#4f9a86" : "#3a4348"
+    color: mouse.pressed || exportMenu.visible ? "#22292d"
+                                                : (mouse.containsMouse ? "#20262a" : "#1b2023")
+    border.color: (mouse.containsMouse || exportMenu.visible) && canExport ? "#4f9a86" : "#3a4348"
     opacity: canExport ? 1.0 : 0.5
 
     Text {
         id: label
         anchors.centerIn: parent
-        text: exporter.busy ? qsTr("Exporting…") : root.text
+        text: exporter.busy ? qsTr("Exporting…") : root.text + "  ▾"
         color: "#e6e8ea"
         font.pixelSize: 13
     }
@@ -35,17 +44,73 @@ Rectangle {
         enabled: root.canExport
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: folderDialog.open()
+        onClicked: exportMenu.popup(root, 0, root.height + 4)
     }
 
-    FolderDialog {
-        id: folderDialog
-        title: qsTr("Choose where to save the chart images")
-        currentFolder: exporter.defaultFolder()
-        onAccepted: root.exportCards(selectedFolder)
+    Menu {
+        id: exportMenu
+        Menu {
+            title: qsTr("Current dashboard")
+            MenuItem {
+                text: qsTr("PNG images (.zip)")
+                onTriggered: root.askWhereToSave("zip", null)
+            }
+            MenuItem {
+                text: qsTr("PDF report")
+                onTriggered: root.askWhereToSave("pdf", null)
+            }
+        }
+        MenuItem {
+            text: qsTr("Choose charts…")
+            onTriggered: {
+                chooser.activeIds = root.activeIds()
+                chooser.open()
+            }
+        }
     }
 
-    function exportCards(folder) {
+    ExportChartsDialog {
+        id: chooser
+        onChosen: function (charts, kind) { root.askWhereToSave(kind, charts) }
+    }
+
+    // Renders the chosen charts one by one, outside the visible window area.
+    ExportStage {
+        id: stage
+        x: -20000
+        y: 0
+    }
+
+    FileDialog {
+        id: saveDialog
+        property string kind: "zip"
+        property var chosen: null      // null = current dashboard, else [{ id, name }]
+        title: kind === "pdf" ? qsTr("Save the PDF report") : qsTr("Save the chart images")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: kind
+        nameFilters: kind === "pdf" ? [qsTr("PDF files (*.pdf)")] : [qsTr("Zip files (*.zip)")]
+        onAccepted: {
+            if (chosen)
+                root.exportChosen(chosen, kind, selectedFile)
+            else if (kind === "pdf")
+                root.exportPdf(selectedFile)
+            else
+                root.exportCards(selectedFile)
+        }
+    }
+
+    function askWhereToSave(kind, chosen) {
+        saveDialog.kind = kind
+        saveDialog.chosen = chosen
+        saveDialog.currentFolder = exporter.defaultFolder()
+        saveDialog.selectedFile = exporter.defaultFolder() + "/"
+                + exporter.suggestedName(graphController.fileName, kind)
+        saveDialog.open()
+    }
+
+    // Grabs every chart card shown at 2x and hands the images to `exporter`;
+    // calls `finished` once all of them are in. Returns false if none are shown.
+    function grabCards(finished, extraGrabs) {
         const shown = []
         for (let i = 0; i < root.cards.length; ++i) {
             const c = root.cards[i]
@@ -54,25 +119,124 @@ Rectangle {
         }
         exporter.beginCardExport(shown.length)
         if (shown.length === 0)
-            return   // exporter already reported "no charts shown"
+            return false   // exporter already reported "no charts shown"
 
-        let pending = shown.length
+        let pending = shown.length + extraGrabs.length
         const done = function () {
             if (--pending === 0)
-                exporter.finishCardExport(folder, graphController.fileName)
+                finished()
         }
-        shown.forEach(function (card, index) {
-            const size = Qt.size(Math.round(card.width * root.scale2x),
-                                 Math.round(card.height * root.scale2x))
-            const started = card.grabToImage(function (result) {
-                exporter.addCardImage(index, card.title, result.image)
+        const grab = function (item, onImage) {
+            const size = Qt.size(Math.round(item.width * root.scale2x),
+                                 Math.round(item.height * root.scale2x))
+            const started = item.grabToImage(function (result) {
+                onImage(result.image)
                 done()
             }, size)
-            if (!started) {           // e.g. the window isn't exposed yet
-                exporter.addCardImage(index, card.title, null)
+            if (!started) {            // e.g. the window isn't exposed yet
+                onImage(null)
                 done()
             }
+        }
+        // Hide chart controls first, give the charts a moment to redraw, then grab.
+        exporter.capturing = true
+        afterRedraw.run(function () {
+            shown.forEach(function (card, index) {
+                grab(card, function (image) { exporter.addCardImage(index, card.title, image) })
+            })
+            extraGrabs.forEach(function (extra) { grab(extra.item, extra.onImage) })
         })
+        return true
+    }
+
+    function exportCards(zipFile) {
+        grabCards(function () { exporter.finishCardExport(zipFile) }, [])
+    }
+
+    function summaryGrab() {
+        if (root.summaryItem && root.summaryItem.visible && root.summaryItem.width > 0
+                && root.summaryItem.height > 0) {
+            return [{ item: root.summaryItem,
+                      onImage: function (image) { exporter.setSummaryImage(image) } }]
+        }
+        return []
+    }
+
+    function pdfInfo() {
+        const noFilter = graphController.filterColumnOptions[0]
+        const filtered = graphController.filterColumnName !== noFilter
+                         && graphController.filterColumnName.length > 0
+        return {
+            dataset: graphController.fileName,
+            filter: filtered ? graphController.filterColumnName + " = " + graphController.filterValue
+                             : "",
+            rows: graphController.tableModel.count
+        }
+    }
+
+    function exportPdf(pdfFile) {
+        const info = pdfInfo()
+        grabCards(function () {
+            exporter.finishPdfExport(pdfFile, graphController.tableModel, info)
+        }, summaryGrab())
+    }
+
+    // Plugin ids of the chart cards on the dashboard (pre-ticked in the dialog).
+    function activeIds() {
+        const ids = []
+        for (let i = 0; i < root.cards.length; ++i) {
+            const c = root.cards[i]
+            if (c && c.visible && c.content && c.content.length > 0 && c.content[0].pluginId)
+                ids.push(c.content[0].pluginId)
+        }
+        return ids
+    }
+
+    // Same titles as the dashboard cards.
+    function titleFor(chart) {
+        if (chart.id === "core.viz.histogram" && graphController.yColumnName !== "")
+            return chart.name + " · " + graphController.yColumnName
+        return chart.name
+    }
+
+    function exportChosen(charts, kind, file) {
+        exporter.beginCardExport(charts.length)
+        if (charts.length === 0)
+            return
+        const list = charts.map(function (c) {
+            return { id: c.id, title: root.titleFor(c), tag: c.id.split(".").pop() }
+        })
+        const info = pdfInfo()
+        exporter.capturing = true
+        stage.capture(list, function () {
+            if (kind !== "pdf") {
+                exporter.finishCardExport(file)
+                return
+            }
+            // The PDF also gets the summary tiles from the dashboard.
+            const extras = summaryGrab()
+            if (extras.length === 0) {
+                exporter.finishPdfExport(file, graphController.tableModel, info)
+                return
+            }
+            const extra = extras[0]
+            const started = extra.item.grabToImage(function (result) {
+                extra.onImage(result.image)
+                exporter.finishPdfExport(file, graphController.tableModel, info)
+            }, Qt.size(Math.round(extra.item.width * root.scale2x),
+                       Math.round(extra.item.height * root.scale2x)))
+            if (!started)
+                exporter.finishPdfExport(file, graphController.tableModel, info)
+        })
+    }
+
+    // Runs a function once the charts have had a few frames to redraw.
+    Timer {
+        id: afterRedraw
+        property var job: null
+        interval: 150
+        function run(f) { job = f; restart() }
+        onTriggered: { const f = job; job = null; if (f) f() }
     }
 
     // Short message under the button after each export.
