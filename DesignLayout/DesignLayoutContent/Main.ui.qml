@@ -78,6 +78,16 @@ Rectangle {
                     histogramCard, pieCard, scatterCard]
                 summaryItem: summaryCards
             }
+
+            // One click: the current dashboard as a PDF report (same component, no menu)
+            ExportButton {
+                id: exportPdfButton
+                text: qsTr("Export PDF")
+                directKind: "pdf"
+                cards: [mapCard, lineCard, barCard, areaCard,
+                    histogramCard, pieCard, scatterCard]
+                summaryItem: summaryCards
+            }
         }
 
         Rectangle {

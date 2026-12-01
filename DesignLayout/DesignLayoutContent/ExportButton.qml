@@ -12,12 +12,18 @@ import QtQuick.Dialogs
 // PDF: header, summary tiles and charts (4 a page), then the five-number summary.
 // While charts are captured, exporter.capturing hides their controls.
 //   ExportButton { cards: [lineCard, barCard, ...]; summaryItem: summaryCards }
+// With `directKind: "pdf"` (or "zip") it skips the menu: one click goes straight
+// to the save dialog for the current dashboard in that format.
 Rectangle {
     id: root
     property string text: qsTr("Export snapshot")
     property list<Item> cards
     property Item summaryItem: null
     property real scale2x: 2
+    // "" = show the menu; "pdf" / "zip" = export the current dashboard in one click.
+    property string directKind: ""
+    // Only the button that started an export shows its result (there can be two).
+    property bool started: false
 
     readonly property bool canExport: !exporter.busy && !graphController.loading
                                       && graphController.rowCount > 0
@@ -33,7 +39,8 @@ Rectangle {
     Text {
         id: label
         anchors.centerIn: parent
-        text: exporter.busy ? qsTr("Exporting…") : root.text + "  ▾"
+        text: exporter.busy && root.started ? qsTr("Exporting…")
+                                            : root.text + (root.directKind === "" ? "  ▾" : "")
         color: "#e6e8ea"
         font.pixelSize: 13
     }
@@ -44,7 +51,12 @@ Rectangle {
         enabled: root.canExport
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: exportMenu.popup(root, 0, root.height + 4)
+        onClicked: {
+            if (root.directKind !== "")
+                root.askWhereToSave(root.directKind, null)
+            else
+                exportMenu.popup(root, 0, root.height + 4)
+        }
     }
 
     Menu {
@@ -90,6 +102,7 @@ Rectangle {
         defaultSuffix: kind
         nameFilters: kind === "pdf" ? [qsTr("PDF files (*.pdf)")] : [qsTr("Zip files (*.zip)")]
         onAccepted: {
+            root.started = true
             if (chosen)
                 root.exportChosen(chosen, kind, selectedFile)
             else if (kind === "pdf")
@@ -280,10 +293,16 @@ Rectangle {
     Connections {
         target: exporter
         function onExportFinished(path) {
+            if (!root.started)
+                return
+            root.started = false
             const note = exporter.lastError.length > 0 ? "\n" + exporter.lastError : ""
             toast.show(qsTr("Saved to %1").arg(path) + note, false)
         }
         function onExportFailed(message) {
+            if (!root.started)
+                return
+            root.started = false
             toast.show(qsTr("Export failed: %1").arg(message), true)
         }
     }
