@@ -1,9 +1,22 @@
 #include "exporter.h"
 
+#include "columnstats.h"
+#include "miniz.h"
+
+#include <QAbstractItemModel>
+#include <QFontMetrics>
+#include <QLocale>
+#include <QPainter>
+#include <QPdfWriter>
+
+#include <cmath>
+
+#include <QBuffer>
 #include <QDir>
 #include <QFileInfo>
 #include <QImageWriter>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 namespace {
@@ -99,6 +112,7 @@ void Exporter::beginCardExport(int expectedCards)
 {
     m_cards.clear();
     m_received = 0;
+    m_summaryImage = QImage();
     if (m_busy) {
         // A previous export never finished (e.g. a grab callback never came back).
         setBusy(false);
@@ -131,14 +145,16 @@ void Exporter::addCardImage(int index, const QString &title, const QVariant &ima
     ++m_received;
 }
 
-QString Exporter::finishCardExport(const QVariant &parentFolder, const QString &datasetName)
+QString Exporter::finishCardExport(const QVariant &zipFile)
 {
+    const QString path = withExtension(localPath(zipFile), QStringLiteral("zip"));
+
     QString error;
-    const QString path = writeCardFolder(localPath(parentFolder), datasetName, &error);
+    const bool ok = writeCardZip(path, &error);
     m_cards.clear();
     m_received = 0;
 
-    if (path.isEmpty()) {
+    if (!ok) {
         fail(error);
         return QString();
     }
@@ -147,34 +163,36 @@ QString Exporter::finishCardExport(const QVariant &parentFolder, const QString &
         m_lastError = error;
         emit lastErrorChanged();
     }
-    succeed(path);
-    return path;
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    succeed(absolute);
+    return absolute;
 }
 
-QString Exporter::writeCardFolder(const QString &parentDir, const QString &datasetName,
-                                  QString *error) const
+bool Exporter::writeCardZip(const QString &zipPath, QString *error) const
 {
-    const QFileInfo parentInfo(parentDir);
-    if (parentDir.isEmpty() || !parentInfo.isDir()) {
-        *error = tr("The folder \"%1\" doesn't exist.").arg(parentDir);
-        return QString();
+    const QFileInfo target(zipPath);
+    const QFileInfo parentInfo(target.absolutePath());
+    if (zipPath.isEmpty() || !parentInfo.isDir()) {
+        *error = tr("The folder \"%1\" doesn't exist.").arg(parentInfo.filePath());
+        return false;
     }
     if (!parentInfo.isWritable()) {
-        *error = tr("Can't write to \"%1\".").arg(parentDir);
-        return QString();
+        *error = tr("Can't write to \"%1\".").arg(parentInfo.filePath());
+        return false;
     }
 
-    // DataScope_<dataset>_<time>, or ..._2, _3 if that folder is already there.
-    QDir parent(parentDir);
-    const QString stem = fileStem(datasetName, now());
-    QString folderName = stem;
-    for (int n = 2; parent.exists(folderName); ++n)
-        folderName = QStringLiteral("%1_%2").arg(stem).arg(n);
-    if (!parent.mkdir(folderName)) {
-        *error = tr("Couldn't create the folder \"%1\" in \"%2\".").arg(folderName, parentDir);
-        return QString();
+    // The folder inside the zip is named after the zip itself, so a renamed
+    // zip still unpacks to a matching folder.
+    const QString folder = sanitize(target.completeBaseName(), QStringLiteral("DataScope_export"));
+
+    // Built in memory, then saved with QSaveFile: the old file (if any) is only
+    // replaced once the new one is complete, and Unicode paths work on Windows.
+    mz_zip_archive zip;
+    mz_zip_zero_struct(&zip);
+    if (!mz_zip_writer_init_heap(&zip, 0, 0)) {
+        *error = tr("Couldn't start the zip file.");
+        return false;
     }
-    QDir folder(parent.filePath(folderName));
 
     int written = 0;
     int skipped = 0;
@@ -183,26 +201,385 @@ QString Exporter::writeCardFolder(const QString &parentDir, const QString &datas
             ++skipped;
             continue;
         }
-        const QString name = QStringLiteral("%1_%2.png")
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        QImageWriter writer(&buffer, "png");
+        if (!writer.write(card.image)) {
+            *error = tr("Couldn't encode \"%1\": %2").arg(card.title, writer.errorString());
+            mz_zip_writer_end(&zip);
+            return false;
+        }
+
+        const QString name = QStringLiteral("%1/%2_%3.png")
+                                 .arg(folder)
                                  .arg(written + 1, 2, 10, QLatin1Char('0'))
                                  .arg(sanitize(card.title, QStringLiteral("chart")));
-        QImageWriter writer(folder.filePath(name), "png");
-        if (!writer.write(card.image)) {
-            *error = tr("Couldn't save \"%1\": %2").arg(name, writer.errorString());
-            folder.removeRecursively();
-            return QString();
+        // PNG is already compressed, so store it as is (fast, same size).
+        if (!mz_zip_writer_add_mem(&zip, name.toUtf8().constData(), png.constData(),
+                                   size_t(png.size()), MZ_NO_COMPRESSION)) {
+            *error = tr("Couldn't add \"%1\" to the zip.").arg(name);
+            mz_zip_writer_end(&zip);
+            return false;
         }
         ++written;
     }
 
     if (written == 0) {
+        mz_zip_writer_end(&zip);
         *error = tr("None of the charts could be captured.");
-        folder.removeRecursively();
-        return QString();
+        return false;
+    }
+
+    void *data = nullptr;
+    size_t size = 0;
+    if (!mz_zip_writer_finalize_heap_archive(&zip, &data, &size)) {
+        mz_zip_writer_end(&zip);
+        *error = tr("Couldn't finish the zip file.");
+        return false;
+    }
+
+    QSaveFile file(zipPath);
+    const bool saved = file.open(QIODevice::WriteOnly)
+                       && file.write(static_cast<const char *>(data), qint64(size)) == qint64(size)
+                       && file.commit();
+    const QString saveError = file.errorString();
+    mz_free(data);            // finalize hands the buffer over to us
+    mz_zip_writer_end(&zip);
+
+    if (!saved) {
+        *error = tr("Couldn't save \"%1\": %2").arg(zipPath, saveError);
+        return false;
     }
     if (skipped > 0)
         *error = tr("%n chart(s) could not be captured and were left out.", nullptr, skipped);
-    return folder.absolutePath();
+    return true;
+}
+
+// ---------------- PDF export ----------------
+
+QString Exporter::withExtension(const QString &path, const QString &extension)
+{
+    if (path.isEmpty()
+        || QFileInfo(path).suffix().compare(extension, Qt::CaseInsensitive) == 0)
+        return path;
+    return path + QLatin1Char('.') + extension;
+}
+
+QString Exporter::formatNumber(double value)
+{
+    if (!std::isfinite(value))
+        return QStringLiteral("–");
+    const double magnitude = std::fabs(value);
+    if (magnitude != 0.0 && (magnitude >= 1e9 || magnitude < 1e-4))
+        return QString::number(value, 'g', 4);
+    QString text = QString::number(value, 'f', 4);
+    while (text.endsWith(QLatin1Char('0')))
+        text.chop(1);
+    if (text.endsWith(QLatin1Char('.')))
+        text.chop(1);
+    return text == QLatin1String("-0") ? QStringLiteral("0") : text;
+}
+
+void Exporter::setSummaryImage(const QVariant &image)
+{
+    m_summaryImage = image.canConvert<QImage>() ? qvariant_cast<QImage>(image) : QImage();
+}
+
+QString Exporter::finishPdfExport(const QVariant &pdfFile, QObject *model, const QVariantMap &info)
+{
+    const QString path = withExtension(localPath(pdfFile), QStringLiteral("pdf"));
+    QString error;
+    const bool ok = writePdf(path, qobject_cast<QAbstractItemModel *>(model), info, &error);
+    m_cards.clear();
+    m_received = 0;
+    m_summaryImage = QImage();
+
+    if (!ok) {
+        fail(error);
+        return QString();
+    }
+    if (!error.isEmpty()) {
+        m_lastError = error;
+        emit lastErrorChanged();
+    }
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    succeed(absolute);
+    return absolute;
+}
+
+namespace {
+
+// Everything below is in PDF device units (dots at kDpi).
+constexpr int kDpi = 150;
+
+int mm(double millimetres) { return int(std::lround(millimetres * kDpi / 25.4)); }
+
+QFont pdfFont(double points, bool bold = false)
+{
+    QFont f;
+    f.setPointSizeF(points);
+    f.setBold(bold);
+    return f;
+}
+
+const QColor kInk(0x1b, 0x20, 0x23);
+const QColor kMuted(0x6b, 0x74, 0x7a);
+const QColor kRule(0xd5, 0xd9, 0xdc);
+const QColor kStripe(0xf3, 0xf5, 0xf6);
+const QColor kAccent(0x4f, 0x9a, 0x86);
+
+void drawFooter(QPainter &p, const QRect &page, int pageNumber, int pageCount)
+{
+    p.setFont(pdfFont(8));
+    p.setPen(kMuted);
+    const QRect footer(page.left(), page.bottom() - mm(5), page.width(), mm(5));
+    p.drawText(footer, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("DataScope"));
+    p.drawText(footer, Qt::AlignRight | Qt::AlignVCenter,
+               QObject::tr("Page %1 of %2").arg(pageNumber).arg(pageCount));
+}
+
+// Draws `image` as large as fits in `box`, centred, keeping its shape.
+void drawFitted(QPainter &p, const QRect &box, const QImage &image)
+{
+    if (image.isNull() || box.width() <= 0 || box.height() <= 0)
+        return;
+    const QSize size = image.size().scaled(box.size(), Qt::KeepAspectRatio);
+    const QRect target(box.left() + (box.width() - size.width()) / 2,
+                       box.top() + (box.height() - size.height()) / 2,
+                       size.width(), size.height());
+    p.drawImage(target, image);
+}
+
+} // namespace
+
+bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
+                        const QVariantMap &info, QString *error) const
+{
+    const QFileInfo target(pdfPath);
+    const QFileInfo parentInfo(target.absolutePath());
+    if (pdfPath.isEmpty() || !parentInfo.isDir()) {
+        *error = tr("The folder \"%1\" doesn't exist.").arg(parentInfo.filePath());
+        return false;
+    }
+    if (!parentInfo.isWritable()) {
+        *error = tr("Can't write to \"%1\".").arg(parentInfo.filePath());
+        return false;
+    }
+
+    QVector<const Card *> cards;
+    int skipped = 0;
+    for (const Card &card : m_cards) {
+        if (card.received && !card.image.isNull())
+            cards << &card;
+        else
+            ++skipped;
+    }
+    if (cards.isEmpty()) {
+        *error = tr("None of the charts could be captured.");
+        return false;
+    }
+
+    const QString dataset = info.value(QStringLiteral("dataset")).toString();
+    const QString filter = info.value(QStringLiteral("filter")).toString();
+    const int rows = info.value(QStringLiteral("rows")).toInt();
+    const QVector<ColumnStats::ColumnSummary> summary = ColumnStats::summarize(model);
+
+    // Saved through QSaveFile: an existing PDF is only replaced once the new one is complete.
+    QSaveFile file(pdfPath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        *error = tr("Couldn't save \"%1\": %2").arg(pdfPath, file.errorString());
+        return false;
+    }
+
+    QPdfWriter writer(&file);
+    writer.setResolution(kDpi);
+    writer.setPageLayout(QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Landscape,
+                                     QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter));
+    writer.setTitle(tr("DataScope export – %1").arg(dataset.isEmpty() ? tr("dataset") : dataset));
+    writer.setCreator(QStringLiteral("DataScope"));
+
+    QPainter p;
+    if (!p.begin(&writer)) {
+        *error = tr("Couldn't start the PDF.");
+        file.cancelWriting();
+        return false;
+    }
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    const QRect page(0, 0, writer.width(), writer.height());
+    const int footerSpace = mm(8);
+
+    // ---- Summary table layout (needed first, for the page count) ----
+    const QStringList heads = {tr("Column"), tr("Count"), tr("Missing"), tr("Min"),
+                               tr("Q1"), tr("Median"), tr("Q3"), tr("Max")};
+    p.setFont(pdfFont(9));
+    const int rowHeight = int(QFontMetrics(p.font(), &writer).height() * 1.7);
+    const int tableTop = mm(24); // below the page-2 heading
+    const int rowsPerPage = qMax(1, (page.height() - footerSpace - tableTop) / rowHeight - 1);
+    const int tablePages = summary.isEmpty()
+                               ? 1
+                               : int((summary.size() + rowsPerPage - 1) / rowsPerPage);
+    const int count = int(cards.size());
+    const int chartPages = (count + kChartsPerPage - 1) / kChartsPerPage;
+    const int pageCount = chartPages + tablePages;
+
+    // Lays out up to 4 charts in a 2 x 2 grid (1 chart: full width) between top and bottom.
+    const int chartBottom = page.height() - footerSpace;
+    const int gap = mm(4);
+    auto drawChartGrid = [&](int first, int top) {
+        const int n = qMin(kChartsPerPage, count - first);
+        const int columns = n == 1 ? 1 : 2;
+        const int gridRows = (n + columns - 1) / columns;
+        const int cellWidth = (page.width() - gap * (columns - 1)) / columns;
+        const int cellHeight = (chartBottom - top - gap * (gridRows - 1)) / gridRows;
+        for (int k = 0; k < n; ++k) {
+            const int r = k / columns;
+            int left = (k % columns) * (cellWidth + gap);
+            // A lone chart on the last row is centred.
+            if (columns == 2 && k == n - 1 && n % 2 == 1)
+                left = (page.width() - cellWidth) / 2;
+            drawFitted(p, QRect(left, top + r * (cellHeight + gap), cellWidth, cellHeight),
+                       cards[first + k]->image);
+        }
+    };
+
+    // ---- Page 1: header, summary tiles, first charts ----
+    int y = 0;
+    p.setPen(kInk);
+    p.setFont(pdfFont(18, true));
+    const int titleHeight = QFontMetrics(p.font(), &writer).height();
+    p.drawText(QRect(0, y, page.width(), titleHeight), Qt::AlignLeft | Qt::AlignVCenter,
+               tr("DataScope export"));
+    y += titleHeight + mm(1.5);
+
+    p.setFont(pdfFont(10));
+    p.setPen(kMuted);
+    const QString when = QLocale().toString(now(), QLocale::LongFormat);
+    const QStringList details = {
+        tr("Dataset: %1").arg(dataset.isEmpty() ? tr("(none)") : dataset),
+        tr("Rows shown: %1").arg(QLocale().toString(rows)),
+        tr("Filter: %1").arg(filter.isEmpty() ? tr("none") : filter),
+        tr("Exported: %1").arg(when),
+    };
+    const int lineHeight = QFontMetrics(p.font(), &writer).height();
+    p.drawText(QRect(0, y, page.width(), lineHeight), Qt::AlignLeft | Qt::AlignVCenter,
+               details.join(QStringLiteral("   ·   ")));
+    y += lineHeight + mm(2);
+    p.setPen(QPen(kAccent, mm(0.4)));
+    p.drawLine(0, y, page.width(), y);
+    y += mm(4);
+
+    if (!m_summaryImage.isNull()) {
+        const int maxHeight = int((chartBottom - y) * 0.18);
+        const QSize size = m_summaryImage.size().scaled(page.width(), maxHeight, Qt::KeepAspectRatio);
+        drawFitted(p, QRect(0, y, page.width(), size.height()), m_summaryImage);
+        y += size.height() + mm(4);
+    }
+    drawChartGrid(0, y);
+    drawFooter(p, page, 1, pageCount);
+
+    // ---- More charts, 4 to a page ----
+    for (int chartPage = 1; chartPage < chartPages; ++chartPage) {
+        writer.newPage();
+        p.setPen(kInk);
+        p.setFont(pdfFont(14, true));
+        const int headingHeight = QFontMetrics(p.font(), &writer).height();
+        p.drawText(QRect(0, 0, page.width(), headingHeight), Qt::AlignLeft | Qt::AlignVCenter,
+                   tr("Charts (continued)"));
+        drawChartGrid(chartPage * kChartsPerPage, headingHeight + mm(4));
+        drawFooter(p, page, 1 + chartPage, pageCount);
+    }
+
+    // ---- Page 2 on: five-number summary ----
+    const int firstWidth = int(page.width() * 0.28);
+    const int otherWidth = (page.width() - firstWidth) / int(heads.size() - 1);
+    auto cellRect = [&](int column, int top) {
+        const int left = column == 0 ? 0 : firstWidth + (column - 1) * otherWidth;
+        const int width = column == 0 ? firstWidth : otherWidth;
+        return QRect(left + mm(2), top, width - mm(4), rowHeight);
+    };
+    const Qt::Alignment numberAlign = Qt::AlignRight | Qt::AlignVCenter;
+    const Qt::Alignment textAlign = Qt::AlignLeft | Qt::AlignVCenter;
+
+    for (int tablePage = 0; tablePage < tablePages; ++tablePage) {
+        writer.newPage();
+        p.setPen(kInk);
+        p.setFont(pdfFont(14, true));
+        const int headingHeight = QFontMetrics(p.font(), &writer).height();
+        p.drawText(QRect(0, 0, page.width(), headingHeight), textAlign,
+                   tablePage == 0 ? tr("Five-number summary")
+                                  : tr("Five-number summary (continued)"));
+        p.setFont(pdfFont(9));
+        p.setPen(kMuted);
+        p.drawText(QRect(0, headingHeight + mm(1), page.width(), lineHeight * 2),
+                   textAlign | Qt::TextWordWrap,
+                   tr("Number columns of the %1 rows shown%2. Missing counts empty cells and "
+                      "text that isn't a number. Quartiles use linear interpolation, as in "
+                      "pandas and Excel's QUARTILE.INC.")
+                       .arg(QLocale().toString(rows),
+                            filter.isEmpty() ? QString() : tr(" (filter: %1)").arg(filter)));
+
+        if (summary.isEmpty()) {
+            p.setPen(kInk);
+            p.setFont(pdfFont(11));
+            p.drawText(QRect(0, tableTop, page.width(), rowHeight), textAlign,
+                       tr("This dataset has no number columns, so there is nothing to summarise."));
+            drawFooter(p, page, chartPages + 1, pageCount);
+            break;
+        }
+
+        // Header row.
+        int top = tableTop;
+        p.setFont(pdfFont(9, true));
+        p.setPen(kInk);
+        for (int c = 0; c < heads.size(); ++c)
+            p.drawText(cellRect(c, top), c == 0 ? textAlign : numberAlign, heads[c]);
+        top += rowHeight;
+        p.setPen(QPen(kInk, mm(0.3)));
+        p.drawLine(0, top, page.width(), top);
+
+        p.setFont(pdfFont(9));
+        const QFontMetrics metrics(p.font(), &writer);
+        const int first = tablePage * rowsPerPage;
+        const int last = qMin(int(summary.size()), first + rowsPerPage);
+        for (int i = first; i < last; ++i) {
+            const ColumnStats::ColumnSummary &s = summary[i];
+            if ((i - first) % 2 == 1)
+                p.fillRect(QRect(0, top, page.width(), rowHeight), kStripe);
+            p.setPen(kInk);
+            const QRect nameRect = cellRect(0, top);
+            p.drawText(nameRect, textAlign, metrics.elidedText(s.name, Qt::ElideRight, nameRect.width()));
+            const bool has = s.stats.valid;
+            const QStringList cells = {
+                QLocale().toString(s.count),
+                QLocale().toString(s.missing),
+                has ? formatNumber(s.stats.min) : QStringLiteral("–"),
+                has ? formatNumber(s.stats.q1) : QStringLiteral("–"),
+                has ? formatNumber(s.stats.median) : QStringLiteral("–"),
+                has ? formatNumber(s.stats.q3) : QStringLiteral("–"),
+                has ? formatNumber(s.stats.max) : QStringLiteral("–"),
+            };
+            for (int c = 0; c < cells.size(); ++c)
+                p.drawText(cellRect(c + 1, top), numberAlign, cells[c]);
+            top += rowHeight;
+        }
+        p.setPen(QPen(kRule, mm(0.2)));
+        p.drawLine(0, top, page.width(), top);
+        drawFooter(p, page, chartPages + 1 + tablePage, pageCount);
+    }
+
+    if (!p.end()) {
+        *error = tr("Couldn't finish the PDF.");
+        file.cancelWriting();
+        return false;
+    }
+    if (!file.commit()) {
+        *error = tr("Couldn't save \"%1\": %2").arg(pdfPath, file.errorString());
+        return false;
+    }
+    if (skipped > 0)
+        *error = tr("%n chart(s) could not be captured and were left out.", nullptr, skipped);
+    return true;
 }
 
 // ---------------- Status ----------------
@@ -217,6 +594,14 @@ QDateTime Exporter::now() const
     return m_fixedClock.isValid() ? m_fixedClock : QDateTime::currentDateTime();
 }
 
+void Exporter::setCapturing(bool capturing)
+{
+    if (m_capturing == capturing)
+        return;
+    m_capturing = capturing;
+    emit capturingChanged();
+}
+
 void Exporter::setBusy(bool busy)
 {
     if (m_busy == busy)
@@ -227,6 +612,8 @@ void Exporter::setBusy(bool busy)
 
 void Exporter::fail(const QString &message)
 {
+    setCapturing(false);
+    m_summaryImage = QImage();
     m_cards.clear();
     m_received = 0;
     m_lastError = message;
@@ -237,6 +624,7 @@ void Exporter::fail(const QString &message)
 
 void Exporter::succeed(const QString &path)
 {
+    setCapturing(false);
     setBusy(false);
     emit exportFinished(path);
 }

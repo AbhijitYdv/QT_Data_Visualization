@@ -4,14 +4,18 @@ import QtCharts
 // Donut chart: share of rows (or of the Y total) per category of a text
 // column. The 7 largest groups get a slice; the rest are merged into "Other".
 // When it groups by the filter column it shows every group (all rows, so the
-// filtered group can be compared with the rest), pulls out the filtered one,
-// and says so in the middle: "Rows · every region" / "Northeast: 11 (18%)".
+// filtered group can be compared with the rest) and pulls out the filtered one.
+// An Insights line under the chart says what is shown ("Northeast: 11 of 62
+// rows (18%)"); "Show more" opens the details. In exports (`exporting`) the
+// pickers and the button are hidden; the one-line insight stays.
 // The dashboard sets `backend` (a PieBackend) when it loads this file.
 Item {
     id: root
     anchors.fill: parent
 
     property QtObject backend
+    // Set by the dashboard while it captures the chart for an export.
+    property bool exporting: false
 
     // Not called `palette`: that name is taken by Item (Qt 6.12 warns).
     readonly property var sliceColors: ["#4f9a86", "#c0874f", "#5b8cc4", "#b46aa8",
@@ -47,7 +51,7 @@ Item {
         anchors.right: parent.right
         anchors.margins: 8
         spacing: 12
-        visible: root.backend && root.backend.groupOptions.length > 0
+        visible: root.backend && root.backend.groupOptions.length > 0 && !root.exporting
 
         ColumnPicker {
             width: Math.min(180, (pickers.width - 12) / 2)
@@ -74,7 +78,7 @@ Item {
         anchors.top: pickers.visible ? pickers.bottom : parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        anchors.bottom: insights.visible ? insights.top : parent.bottom
 
         antialiasing: true
         backgroundColor: "transparent"
@@ -95,47 +99,167 @@ Item {
         }
     }
 
-    // Total in the middle of the donut. When the filtered group is pulled
-    // out, the total is of every group, so say that and show the group's own number.
+    // ---------------- Insights ----------------
     readonly property bool showsAllGroups: backend !== null && backend.highlight >= 0
+    // "rows", or "total" when slices are sums of the Y column.
+    readonly property string unitName: backend && backend.sumsY
+                                       ? qsTr("total (%1)").arg(backend.valueName) : qsTr("rows")
+    property bool insightsOpen: false
 
-    Column {
-        x: chart.x + chart.plotArea.x + chart.plotArea.width / 2 - width / 2
-        y: chart.y + chart.plotArea.y + chart.plotArea.height / 2 - height / 2
-        visible: pie.count > 0
-        spacing: 2
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.backend ? root.fmt(root.backend.total) : ""
-            color: "#e6e8ea"
-            font.pixelSize: 16
+    function share(v) {
+        const b = root.backend
+        return b && b.total > 0 ? Math.round(v / b.total * 100) : 0
+    }
+    // Index of the largest / smallest real group ("Other" is left out).
+    function extremeIndex(largest) {
+        const b = root.backend
+        if (!b)
+            return -1
+        const n = b.hasOther ? b.labels.length - 1 : b.labels.length
+        let best = -1
+        for (let i = 0; i < n; ++i) {
+            if (best < 0 || (largest ? b.values[i] > b.values[best] : b.values[i] < b.values[best]))
+                best = i
         }
+        return best
+    }
+    function groupLine(i) {
+        const b = root.backend
+        return qsTr("%1: %2 (%3%)").arg(b.labels[i]).arg(root.fmt(b.values[i])).arg(root.share(b.values[i]))
+    }
 
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: !root.backend ? ""
-                  : root.showsAllGroups ? qsTr("%1 · every %2").arg(root.backend.valueName)
-                                                            .arg(root.backend.groupColumn)
-                  : root.backend.valueName
-            color: "#8a9399"
-            font.pixelSize: 10
+    // One line, always shown (also in exports).
+    readonly property string headline: {
+        const b = root.backend
+        if (!b || pie.count === 0)
+            return ""
+        const unit = root.unitName
+        if (root.showsAllGroups) {
+            const v = b.values[b.highlight]
+            return qsTr("%1: %2 of %3 %4 (%5%)").arg(b.labels[b.highlight]).arg(root.fmt(v))
+                       .arg(root.fmt(b.total)).arg(unit).arg(root.share(v))
         }
+        const top = root.extremeIndex(true)
+        return top < 0 ? "" : qsTr("Largest: %1 of %2 %3").arg(root.groupLine(top))
+                                                        .arg(root.fmt(b.total)).arg(unit)
+    }
+
+    // Shown by "Show more".
+    readonly property var details: {
+        const b = root.backend
+        if (!b || pie.count === 0)
+            return []
+        const groups = b.hasOther ? b.labels.length - 1 : b.labels.length
+        const out = [qsTr("Total: %1 %2 across %3 %4 groups")
+                         .arg(root.fmt(b.total)).arg(root.unitName)
+                         .arg(groups + (b.hasOther ? "+" : "")).arg(b.groupColumn)]
+        const top = root.extremeIndex(true)
+        const low = root.extremeIndex(false)
+        if (top >= 0)
+            out.push(qsTr("Largest: %1").arg(root.groupLine(top)))
+        if (low >= 0 && low !== top)
+            out.push(qsTr("Smallest: %1").arg(root.groupLine(low)))
+        if (b.hasOther)
+            out.push(qsTr("Smaller groups are merged into %1").arg(root.groupLine(b.labels.length - 1)))
+        if (root.showsAllGroups)
+            out.push(qsTr("The filter keeps only %1, but the pie shows every %2 so it can be "
+                          + "compared with the rest; %1 is pulled out.")
+                         .arg(b.labels[b.highlight]).arg(b.groupColumn))
+        return out
+    }
+
+    Item {
+        id: insights
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        height: 28
+        visible: root.headline !== ""
 
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: root.showsAllGroups
-            text: {
-                const b = root.backend
-                if (!root.showsAllGroups)
-                    return ""
-                const v = b.values[b.highlight]
-                const share = b.total > 0 ? Math.round(v / b.total * 100) : 0
-                return qsTr("%1: %2 (%3%)").arg(b.labels[b.highlight]).arg(root.fmt(v)).arg(share)
-            }
-            color: root.sliceColors[Math.max(0, root.backend ? root.backend.highlight : 0) % root.sliceColors.length]
+            id: headlineText
+            anchors.left: parent.left
+            anchors.right: moreButton.visible ? moreButton.left : parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.headline
+            color: root.showsAllGroups
+                   ? root.sliceColors[Math.max(0, root.backend.highlight) % root.sliceColors.length]
+                   : "#aab2b8"
             font.pixelSize: 11
-            topPadding: 2
+            elide: Text.ElideRight
+        }
+
+        Rectangle {
+            id: moreButton
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !root.exporting && root.details.length > 0
+            width: moreLabel.implicitWidth + 16
+            height: 22
+            radius: 3
+            color: moreMouse.containsMouse ? "#22292d" : "transparent"
+            border.color: root.insightsOpen ? "#4f9a86" : "#3a4348"
+
+            Text {
+                id: moreLabel
+                anchors.centerIn: parent
+                text: root.insightsOpen ? qsTr("Show less ▴") : qsTr("Show more ▾")
+                color: "#c9ced2"
+                font.pixelSize: 11
+            }
+
+            MouseArea {
+                id: moreMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.insightsOpen = !root.insightsOpen
+            }
+        }
+    }
+
+    // Details panel over the chart, above the Insights line.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: insights.top
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        visible: root.insightsOpen && !root.exporting && root.details.length > 0
+        height: detailColumn.implicitHeight + 16
+        radius: 4
+        color: "#151a1d"
+        border.color: "#3a4348"
+        z: 10
+
+        Column {
+            id: detailColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 8
+            spacing: 4
+
+            Text {
+                text: qsTr("Insights")
+                color: "#e6e8ea"
+                font.pixelSize: 12
+                font.bold: true
+            }
+
+            Repeater {
+                model: root.details
+                Text {
+                    width: detailColumn.width
+                    text: "• " + modelData
+                    color: "#aab2b8"
+                    font.pixelSize: 11
+                    wrapMode: Text.Wrap
+                }
+            }
         }
     }
 

@@ -173,7 +173,22 @@ void XYBackend::updateRange()
 
 QVariantMap XYBackend::xAxis() const
 {
-    return AxisTicks::toVariant(AxisTicks::nice(m_minX, m_maxX));
+    double lo = m_minX;
+    double hi = m_maxX;
+    if (!m_points.isEmpty()) {
+        // Same as Y: padding must not push an all-positive axis below 0 (-5..25).
+        double dataMin = m_points.first().x();
+        double dataMax = dataMin;
+        for (const QPointF &p : m_points) {
+            dataMin = std::min(dataMin, p.x());
+            dataMax = std::max(dataMax, p.x());
+        }
+        if (dataMin >= 0.0 && lo < 0.0)
+            lo = 0.0;
+        if (dataMax <= 0.0 && hi > 0.0)
+            hi = 0.0;
+    }
+    return AxisTicks::toVariant(AxisTicks::nice(lo, hi));
 }
 
 QVariantMap XYBackend::yAxis() const

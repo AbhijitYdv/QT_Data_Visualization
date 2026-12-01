@@ -12,6 +12,8 @@ Item {
     anchors.fill: parent
 
     property QtObject backend
+    // Set by the dashboard while it captures the chart for an export.
+    property bool exporting: false
     readonly property var hist: backend
         ? { counts: backend.counts, edges: backend.edges, labels: backend.labels,
             maxCount: backend.maxCount, bins: backend.binCount }
@@ -60,7 +62,7 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: controls.top
+        anchors.bottom: controls.visible ? controls.top : parent.bottom
 
         legend.visible: false
         antialiasing: true
@@ -157,7 +159,7 @@ Item {
         anchors.rightMargin: 8
         height: 32
         spacing: 10
-        visible: root.hist.bins > 0
+        visible: root.hist.bins > 0 && !root.exporting
 
         Text {
             anchors.verticalCenter: parent.verticalCenter

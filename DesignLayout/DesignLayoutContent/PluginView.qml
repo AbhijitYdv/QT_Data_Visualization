@@ -8,10 +8,14 @@ import QtQuick
 // as `backend`. Backends that have xColumn / yColumn follow the sidebar's
 // column pickers; allRowsModel / filterColumn / filterValue are filled in
 // too when a backend has them. If the plugin isn't installed, says so instead.
+// Views that declare `exporting` get exporter.capturing, so they can hide
+// their controls (sliders, pickers) while a chart is captured for an export.
 Item {
     id: root
     property string pluginId
     property QtObject backend: null
+    // True once the plugin's view is loaded and has its backend (used by ExportStage).
+    readonly property bool ready: loader.status === Loader.Ready && backend !== null
 
     // Reading `count` makes this re-check whenever plugins are (re)loaded.
     readonly property bool available: pluginManager.count >= 0 && pluginManager.has(pluginId)
@@ -42,6 +46,8 @@ Item {
             }
             root.backend = b
             item.backend = b
+            if ("exporting" in item)
+                item.exporting = Qt.binding(() => exporter.capturing)
         }
         onStatusChanged: {
             if (status === Loader.Error)

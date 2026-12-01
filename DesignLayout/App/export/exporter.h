@@ -7,18 +7,31 @@
 #include <QString>
 #include <QUrl>
 #include <QVariant>
+#include <QVariantMap>
 #include <QVector>
+
+class QAbstractItemModel;
 
 // Writes the dashboard's export files. QML reaches it as `exporter`
 // (context property set in main.cpp).
 //
-// Per-card PNG export (driven by ExportButton.qml):
+// Per-card PNG zip export (driven by ExportButton.qml):
 //   exporter.beginCardExport(n)
 //   card.grabToImage(r => exporter.addCardImage(i, card.title, r.image), size2x)
 //   ... once all n are in:
-//   exporter.finishCardExport(folderUrl, graphController.fileName)
-// The files go into a new folder DataScope_<dataset>_<yyyyMMdd-HHmm>/ as
-// 01_<card title>.png, 02_..., in dashboard order.
+//   exporter.finishCardExport(zipFileUrl)
+// Writes one zip holding a folder named after the zip file
+// (DataScope_<dataset>_<yyyyMMdd-HHmm>/) with 01_<card title>.png,
+// 02_..., in dashboard order.
+//
+// PDF export uses the same card calls, plus an optional summary-tiles image:
+//   exporter.beginCardExport(n); ...addCardImage(...)...
+//   exporter.setSummaryImage(r.image)        // optional
+//   exporter.finishPdfExport(pdfFileUrl, graphController.tableModel,
+//                            { dataset: ..., filter: ..., rows: ... })
+// Page 1: header (dataset, filter, rows, date), summary tiles, up to 4 charts.
+// More charts continue 4 to a page (any number of charts).
+// Then: five-number summary of each number column of the rows shown.
 //
 // Results come back through exportFinished(path) / exportFailed(message).
 // No UI here, so everything is unit-tested in tests/tst_exporter.cpp.
@@ -27,12 +40,17 @@ class Exporter : public QObject
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    // True while QML is grabbing charts: PluginView passes it to each chart
+    // view as `exporting`, so the views hide their controls (sliders, pickers).
+    Q_PROPERTY(bool capturing READ capturing WRITE setCapturing NOTIFY capturingChanged)
 
 public:
     explicit Exporter(QObject *parent = nullptr);
 
     bool busy() const { return m_busy; }
     QString lastError() const { return m_lastError; }
+    bool capturing() const { return m_capturing; }
+    void setCapturing(bool capturing);
 
     // ---- File naming (static so tests can pin the time) ----
 
@@ -57,8 +75,23 @@ public:
     // a failed card (its slot is skipped, the rest still export).
     Q_INVOKABLE void addCardImage(int index, const QString &title, const QVariant &image);
     Q_INVOKABLE int receivedCards() const { return m_received; }
-    // Writes the folder inside `parentFolder`. Returns its path ("" on failure).
-    Q_INVOKABLE QString finishCardExport(const QVariant &parentFolder, const QString &datasetName);
+    // Writes the zip (".zip" is added if missing). Returns its path ("" on failure).
+    Q_INVOKABLE QString finishCardExport(const QVariant &zipFile);
+
+    // ---- PDF export ----
+    Q_INVOKABLE void setSummaryImage(const QVariant &image);
+    // `model` is the filtered table model; `info` has "dataset", "filter"
+    // (e.g. "Region = West", empty for none) and "rows". ".pdf" is added if
+    // missing. Returns the PDF's path ("" on failure).
+    Q_INVOKABLE QString finishPdfExport(const QVariant &pdfFile, QObject *model,
+                                        const QVariantMap &info);
+
+    // Charts per PDF page (2 x 2).
+    static constexpr int kChartsPerPage = 4;
+
+    // Numbers on the summary page: up to 4 decimals, no trailing zeros,
+    // scientific notation for very large or very small values, "–" for none.
+    static QString formatNumber(double value);
 
     // For the QML side to report problems it found itself (e.g. no charts shown).
     Q_INVOKABLE void reportError(const QString &message);
@@ -69,6 +102,7 @@ public:
 signals:
     void busyChanged();
     void lastErrorChanged();
+    void capturingChanged();
     void exportFinished(const QString &path);
     void exportFailed(const QString &message);
 
@@ -83,12 +117,19 @@ private:
     void setBusy(bool busy);
     void fail(const QString &message);
     void succeed(const QString &path);
-    // Writes the received cards as PNGs into a new folder in `parentDir`.
-    QString writeCardFolder(const QString &parentDir, const QString &datasetName, QString *error) const;
+    // Writes the received cards as PNGs into a zip at `zipPath`.
+    bool writeCardZip(const QString &zipPath, QString *error) const;
+
+    bool writePdf(const QString &pdfPath, const QAbstractItemModel *model,
+                  const QVariantMap &info, QString *error) const;
+    // Adds ".<extension>" unless the path already ends with it.
+    static QString withExtension(const QString &path, const QString &extension);
 
     QVector<Card> m_cards;
+    QImage m_summaryImage;
     int m_received = 0;
     bool m_busy = false;
+    bool m_capturing = false;
     QString m_lastError;
     QDateTime m_fixedClock;
 };
