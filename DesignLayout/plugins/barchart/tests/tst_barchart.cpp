@@ -83,6 +83,90 @@ private slots:
         QCOMPARE(b->property("maxY").toDouble(), 42.0);
     }
 
+    // ---------- hover ----------
+    static QVariantMap info(QObject *b, const char *method, int index)
+    {
+        QVariantMap out;
+        QMetaObject::invokeMethod(b, method, Q_RETURN_ARG(QVariantMap, out), Q_ARG(int, index));
+        return out;
+    }
+
+    void hoverNearestPointAndInfo()
+    {
+        DatasetTableModel model;
+        const GraphTable t = makeTable(5); // x 5..1, y 0..40, labels r0..r4
+        model.setSource(t, allRows(t));
+        QObject parent;
+        QObject *b = viz->createBackend(&model, &parent);
+        b->setProperty("xColumn", "x");
+        b->setProperty("yColumn", "y");
+        QMetaObject::invokeMethod(b, "refresh");
+
+        // Points sorted by X: (1,40) (2,30) (3,20) (4,10) (5,0); 1 px = 0.1 x, 1 y.
+        auto nearest = [&](double x, double y, double maxPx) {
+            int i = -2;
+            QMetaObject::invokeMethod(b, "nearestPoint", Q_RETURN_ARG(int, i), Q_ARG(double, x),
+                                      Q_ARG(double, y), Q_ARG(double, 0.1), Q_ARG(double, 1.0),
+                                      Q_ARG(double, maxPx));
+            return i;
+        };
+        QCOMPARE(nearest(2.05, 29.0, 24), 1);  // 0.5 px and 1 px away from (2,30)
+        QCOMPARE(nearest(2.6, 25.0, 24), 2);   // closer to (3,20) than (2,30) on screen
+        QCOMPARE(nearest(2.6, 25.0, 3), -1);   // nothing within 3 px
+
+        const QVariantMap p = info(b, "pointInfo", 1);
+        QCOMPARE(p.value("x").toDouble(), 2.0);
+        QCOMPARE(p.value("y").toDouble(), 30.0);
+        QCOMPARE(p.value("title").toString(), QString("y: 30"));
+        const QStringList lines = p.value("lines").toStringList();
+        QCOMPARE(lines.value(0), QString("x: 2"));
+        // The rest of that row (r1: day 2024-01-02), X and Y left out.
+        QVERIFY(lines.contains("label: r3"));
+        for (const QString &line : lines)
+            QVERIFY(!line.startsWith("y:")); // Y is the title, not repeated
+        QVERIFY(info(b, "pointInfo", 99).isEmpty());
+
+        // One point per bar: barInfo is that point.
+        QCOMPARE(info(b, "barInfo", 1).value("title").toString(), QString("y: 30"));
+    }
+
+    void hoverDatesAndRowNumbers()
+    {
+        DatasetTableModel model;
+        const GraphTable t = makeTable(3);
+        model.setSource(t, allRows(t));
+        QObject parent;
+        QObject *b = viz->createBackend(&model, &parent);
+        b->setProperty("xColumn", "day");
+        b->setProperty("yColumn", "y");
+        QMetaObject::invokeMethod(b, "refresh");
+        QCOMPARE(info(b, "pointInfo", 0).value("lines").toStringList().value(0),
+                 QString("day: Jan 1, 2024"));
+
+        b->setProperty("xColumn", "Row #");
+        QMetaObject::invokeMethod(b, "refresh");
+        QCOMPARE(info(b, "pointInfo", 2).value("lines").toStringList().value(0), QString("Row #: 3"));
+    }
+
+    void hoverGroupedBar()
+    {
+        DatasetTableModel model;
+        const GraphTable t = makeTable(100); // 100 points, 50 bars of 2
+        model.setSource(t, allRows(t));
+        QObject parent;
+        QObject *b = viz->createBackend(&model, &parent);
+        b->setProperty("xColumn", "x");
+        b->setProperty("yColumn", "y");
+        QMetaObject::invokeMethod(b, "refresh");
+        QVERIFY(b->property("grouped").toBool());
+        // First bar: x 1 and 2 -> y 990 and 980, average 985.
+        const QVariantMap bar = info(b, "barInfo", 0);
+        QCOMPARE(bar.value("title").toString(), QString("y: 985"));
+        QCOMPARE(bar.value("lines").toStringList(),
+                 (QStringList{"Average of 2 rows", "x: 1 to 2", "Min 980 · Max 990"}));
+        QVERIFY(info(b, "barInfo", 50).isEmpty());
+    }
+
     void rowNumberXIgnoresTableSort()
     {
         DatasetTableModel model;

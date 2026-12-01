@@ -5,6 +5,8 @@
 
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
 
 // Data behind BarChart.qml: at most `maxBars` bars from the X/Y points
 // (see XYBackend). More points than maxBars are split into equal groups;
@@ -27,6 +29,9 @@ public:
     QStringList labels() const { return m_labels; }
     QVariantList values() const { return m_values; }
     bool grouped() const { return m_grouped; }
+    // Hover: { title, lines } for bar `index`. One point: that row; a grouped
+    // bar: the average, how many rows, the X range and the min / max.
+    Q_INVOKABLE QVariantMap barInfo(int index) const;
 
 signals:
     void maxBarsChanged();
@@ -39,6 +44,7 @@ private:
     QStringList m_labels;
     QVariantList m_values;
     bool m_grouped = false;
+    QVector<QPair<int, int>> m_ranges; // [start, end) into points() per bar
 };
 
 #endif // BARBACKEND_H

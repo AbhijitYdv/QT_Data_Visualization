@@ -30,7 +30,6 @@ Item {
         ? { counts: backend.counts, edges: backend.edges, labels: backend.labels,
             maxCount: backend.maxCount, bins: backend.binCount }
         : { counts: [], edges: [], labels: [], maxCount: 0, bins: 0 }
-    property string hoverText: ""
 
     // Whole-number Y axis for counts: the smallest step of 1, 2 or 5 x 10^k
     // that needs at most 5 steps, e.g. 3 -> 0..3 by 1, 23 -> 0..25 by 5.
@@ -66,7 +65,7 @@ Item {
         setTicks(axisX, root.backend ? root.backend.xAxis : null)
         if (root.backend)
             root.backend.fillSeries(outline)
-        root.hoverText = ""
+        clearHover()
     }
 
     ChartView {
@@ -84,6 +83,13 @@ Item {
         margins.bottom: 4
         margins.left: 4
         margins.right: 4
+
+        // Positions are in chart coordinates (see root.updateHover).
+        HoverHandler {
+            enabled: !root.exporting
+            onPointChanged: root.updateHover(point.position)
+            onHoveredChanged: if (!hovered) root.clearHover()
+        }
 
         // Round value ticks with short labels ("2M"), set in reload().
         CategoryAxis {
@@ -115,21 +121,6 @@ Item {
             borderColor: "#4f9a86"
             borderWidth: 1
             upperSeries: LineSeries { id: outline }
-
-            onHovered: function(point, state) {
-                if (!state) {
-                    root.hoverText = ""
-                    return
-                }
-                const e = root.hist.edges
-                for (let i = 0; i + 1 < e.length; ++i) {
-                    if (point.x >= e[i] && (point.x < e[i + 1] || i + 2 === e.length)) {
-                        const n = root.hist.counts[i]
-                        root.hoverText = qsTr("%1: %2 rows").arg(root.hist.labels[i]).arg(n)
-                        return
-                    }
-                }
-            }
         }
 
         Text {
@@ -141,24 +132,77 @@ Item {
         }
     }
 
-    // Hovered bin, top right of the plot
+    // ---------------- Hover: bin under the cursor -> highlight + tooltip ----------------
+    property int hoverBin: -1
+    property var hoverInfo: ({})
+    property point hoverPos: Qt.point(0, 0)
+    function updateHover(pos) {
+        if (!root.backend || root.exporting || pos.x < chart.plotArea.x || pos.y < chart.plotArea.y
+                || pos.x > chart.plotArea.x + chart.plotArea.width
+                || pos.y > chart.plotArea.y + chart.plotArea.height) {
+            clearHover()
+            return
+        }
+        const i = root.backend.binAt(chart.mapToValue(pos, bars).x)
+        if (i !== hoverBin) {
+            hoverBin = i
+            hoverInfo = i >= 0 ? root.backend.binInfo(i) : ({})
+        }
+        hoverPos = Qt.point(chart.x + pos.x, chart.y + pos.y)
+    }
+    function clearHover() {
+        hoverBin = -1
+        hoverInfo = ({})
+    }
+    onExportingChanged: clearHover()
+
+    // The hovered bin, outlined.
     Rectangle {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.margins: 8
-        visible: root.hoverText !== ""
-        width: hoverLabel.implicitWidth + 16
-        height: hoverLabel.implicitHeight + 10
+        readonly property var e: root.hist.edges
+        readonly property point topLeft: root.hoverBin >= 0
+            ? chart.mapToPosition(Qt.point(e[root.hoverBin], root.hist.counts[root.hoverBin]), bars) : Qt.point(0, 0)
+        readonly property point bottomRight: root.hoverBin >= 0
+            ? chart.mapToPosition(Qt.point(e[root.hoverBin + 1], 0), bars) : Qt.point(0, 0)
+        visible: root.hoverBin >= 0
+        x: chart.x + topLeft.x
+        y: chart.y + topLeft.y
+        width: bottomRight.x - topLeft.x
+        height: bottomRight.y - topLeft.y
+        color: "#304f9a86"
+        border.color: root.theme.text
+        border.width: 1.5
+    }
+
+    Rectangle {
+        visible: root.hoverBin >= 0
+        z: 20
+        x: Math.max(4, Math.min(root.hoverPos.x + 14, root.width - width - 4))
+        y: Math.max(4, Math.min(root.hoverPos.y + 14, root.height - height - 4))
+        width: tipColumn.implicitWidth + 18
+        height: tipColumn.implicitHeight + 12
         radius: 4
         color: root.theme.hover
         border.color: root.theme.border2
 
-        Text {
-            id: hoverLabel
+        Column {
+            id: tipColumn
             anchors.centerIn: parent
-            text: root.hoverText
-            color: root.theme.text
-            font.pixelSize: 11
+            spacing: 3
+            Text {
+                text: root.hoverInfo.title || ""
+                color: root.theme.text
+                font.pixelSize: 12
+                font.bold: true
+            }
+            Repeater {
+                model: root.hoverInfo.lines || []
+                Text {
+                    required property string modelData
+                    text: modelData
+                    color: root.theme.muted
+                    font.pixelSize: 11
+                }
+            }
         }
     }
 

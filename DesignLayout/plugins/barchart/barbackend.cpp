@@ -1,5 +1,7 @@
 #include "barbackend.h"
 
+#include "axisticks.h"
+
 #include <QDateTime>
 
 #include <algorithm>
@@ -41,6 +43,7 @@ void BarBackend::rebuild()
 {
     m_labels.clear();
     m_values.clear();
+    m_ranges.clear();
     m_grouped = false;
 
     const QList<QPointF> &pts = points();
@@ -51,8 +54,10 @@ void BarBackend::rebuild()
 
     const int n = static_cast<int>(pts.size());
     if (n <= m_maxBars) {
-        for (const QPointF &p : pts)
-            addBar(p.x(), p.y());
+        for (int i = 0; i < n; ++i) {
+            addBar(pts.at(i).x(), pts.at(i).y());
+            m_ranges.append({i, i + 1});
+        }
         return;
     }
 
@@ -67,5 +72,29 @@ void BarBackend::rebuild()
         for (int i = start; i < end; ++i)
             sum += pts.at(i).y();
         addBar(pts.at(start).x(), sum / (end - start));
+        m_ranges.append({start, end});
     }
+}
+
+QVariantMap BarBackend::barInfo(int index) const
+{
+    if (index < 0 || index >= m_ranges.size())
+        return {};
+    const auto [start, end] = m_ranges.at(index);
+    if (end - start == 1)
+        return pointInfo(start);
+    const QList<QPointF> &pts = points();
+    double lo = pts.at(start).y(), hi = lo;
+    for (int i = start; i < end; ++i) {
+        lo = std::min(lo, pts.at(i).y());
+        hi = std::max(hi, pts.at(i).y());
+    }
+    const QStringList lines = {
+        tr("Average of %1 rows").arg(end - start),
+        tr("%1: %2 to %3").arg(xName(), xText(pts.at(start).x()), xText(pts.at(end - 1).x())),
+        tr("Min %1 · Max %2").arg(AxisTicks::fullNumber(lo), AxisTicks::fullNumber(hi)),
+    };
+    return {{QStringLiteral("title"), QStringLiteral("%1: %2").arg(yColumn(),
+                                         AxisTicks::fullNumber(m_values.at(index).toDouble()))},
+            {QStringLiteral("lines"), lines}};
 }

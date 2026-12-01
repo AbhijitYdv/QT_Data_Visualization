@@ -31,6 +31,9 @@ class UsMapView : public QQuickPaintedItem
     Q_PROPERTY(int hoveredRow READ hoveredRow NOTIFY hoverChanged)       // table row, or -1
     Q_PROPERTY(QString hoveredState READ hoveredState NOTIFY hoverChanged)
     Q_PROPERTY(QPointF hoverPosition READ hoverPosition NOTIFY hoverChanged)
+    // Hovered marker: how many rows it holds and its label ("Glassboro").
+    Q_PROPERTY(int hoveredCount READ hoveredCount NOTIFY hoverChanged)
+    Q_PROPERTY(QString hoveredLabel READ hoveredLabel NOTIFY hoverChanged)
 
 public:
     bool printTheme() const { return m_printTheme; }
@@ -49,6 +52,8 @@ public:
     int hoveredRow() const { return m_hoverIndex < 0 ? -1 : m_rows.at(m_hoverIndex); }
     QString hoveredState() const { return m_hoverState; }
     QPointF hoverPosition() const { return m_hoverPos; }
+    int hoveredCount() const { return m_hoverIndex < 0 ? 0 : m_hoverCount; }
+    QString hoveredLabel() const { return m_hoverIndex < 0 ? QString() : m_hoverLabel; }
 
     void paint(QPainter *painter) override;
 
@@ -76,13 +81,17 @@ private:
     bool m_printTheme = false;
     bool m_fitToPoints = false;
     QStringList m_labels;         // per point
-    struct Marker { QPointF pos; int count = 1; QString label; };
+    struct Marker { QPointF pos; int count = 1; QString label; int first = -1; double radius = 3.5; };
+    int markerAt(const QPointF &pos) const; // hovered marker, or -1
     QVector<Marker> m_groups;     // markers after grouping (few-enough points only)
     QRectF m_view;                // map units shown (whole map, or zoomed to the points)
     QRectF m_insetRect;           // inset position in item pixels (empty = none)
     QImage m_statesImage;         // cached outlines at the current size
 
     int m_hoverIndex = -1;
+    int m_hoverCount = 0;
+    QString m_hoverLabel;
+    int m_hoverMarker = -1;
     int m_hoverStateIndex = -1;
     QString m_hoverState;
     QPointF m_hoverPos;

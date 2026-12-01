@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <QPointer>
 #include <QVariantMap>
+#include <QVector>
 
 // Shared base for every chart that plots one X column against one Y column
 // (bar, line, area, scatter). Reads the filtered dataset model through roles
@@ -70,6 +71,20 @@ public:
     // Rebuilds now (normally automatic).
     Q_INVOKABLE void refresh();
 
+    // ---- Hover (dashboard tooltips) ----
+    // Index of the point closest to (x, y) on screen, or -1 if none is within
+    // maxPx pixels. xPerPx / yPerPx: data units per pixel on each axis.
+    Q_INVOKABLE int nearestPoint(double x, double y, double xPerPx, double yPerPx,
+                                 double maxPx = 24.0) const;
+    // { x, y, title: "price: 1,450", lines: ["date: Nov 1, 2022", "kind: cabbage", ...] }
+    // ({} for a bad index). Other columns of the point's row follow X.
+    Q_INVOKABLE QVariantMap pointInfo(int index) const;
+    // The model row of points()[index] (-1 if out of range).
+    int pointRow(int index) const { return m_pointRows.value(index, -1); }
+    // X as shown in tooltips: a date ("Nov 1, 2022"), or a number ("1,450").
+    QString xText(double x) const;
+    QString xName() const; // the X column, or "Row #" for row numbers
+
 signals:
     void xColumnChanged();
     void yColumnChanged();
@@ -92,6 +107,7 @@ private:
     bool m_refreshQueued = false;
 
     QList<QPointF> m_points;
+    QVector<int> m_pointRows; // model row of each point (same order as m_points)
     bool m_xIsDate = false;
     bool m_sortedByX = false;
     double m_minX = 0.0, m_maxX = 1.0, m_minY = 0.0, m_maxY = 1.0;

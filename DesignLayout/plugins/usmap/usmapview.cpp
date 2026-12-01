@@ -114,11 +114,16 @@ void UsMapView::updateLayout()
 
     // Markers: points on (nearly) the same spot become one, with a count.
     m_groups.clear();
+    m_hoverMarker = -1;
     if (m_screen.size() <= kMaxGrouped) {
         const QVector<UsMap::PointGroup> groups = UsMap::groupNearby(m_screen, kGroupRadius);
         m_groups.reserve(groups.size());
-        for (const UsMap::PointGroup &g : groups)
-            m_groups.append({g.center, int(g.members.size()), markerLabel(m_labels, g.members)});
+        const double r = m_screen.size() > 2000 ? 2.5 : 3.5;
+        for (const UsMap::PointGroup &g : groups) {
+            const int count = int(g.members.size());
+            const double radius = count > 1 ? std::min(16.0, 7.0 + 2.6 * std::log2(double(count))) : r;
+            m_groups.append({g.center, count, markerLabel(m_labels, g.members), g.members.first(), radius});
+        }
     }
 
     // States, drawn once per size at the screen's pixel ratio.
@@ -212,7 +217,7 @@ void UsMapView::paint(QPainter *painter)
         QColor fill = colors.dot;
         fill.setAlphaF(0.92);
         for (const Marker &m : std::as_const(m_groups)) {
-            const double mr = m.count > 1 ? std::min(16.0, 7.0 + 2.6 * std::log2(double(m.count))) : r;
+            const double mr = m.radius;
             painter->setPen(QPen(colors.dotBorder, m.count > 1 ? 1.5 : 1.0));
             painter->setBrush(fill);
             painter->drawEllipse(m.pos, mr, mr);
@@ -235,13 +240,13 @@ void UsMapView::paint(QPainter *painter)
             // first spot (right, left, above, below) that overlaps nothing placed so far.
             QVector<QRectF> taken;
             for (const Marker &m : std::as_const(m_groups)) {
-                const double mr = m.count > 1 ? std::min(16.0, 7.0 + 2.6 * std::log2(double(m.count))) : r;
+                const double mr = m.radius;
                 taken << QRectF(m.pos.x() - mr, m.pos.y() - mr, 2 * mr, 2 * mr);
             }
             for (const Marker &m : std::as_const(m_groups)) {
                 if (m.label.isEmpty())
                     continue;
-                const double mr = m.count > 1 ? std::min(16.0, 7.0 + 2.6 * std::log2(double(m.count))) : r;
+                const double mr = m.radius;
                 const QSizeF size(fm.horizontalAdvance(m.label) + 2, fm.height());
                 const QPointF c = m.pos;
                 const QRectF spots[] = {
@@ -281,7 +286,12 @@ void UsMapView::paint(QPainter *painter)
         }
     }
 
-    if (m_hoverIndex >= 0) {
+    if (m_hoverMarker >= 0 && m_hoverMarker < m_groups.size()) {
+        const Marker &m = m_groups.at(m_hoverMarker);
+        painter->setPen(QPen(colors.hoverRing, 2.0));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawEllipse(m.pos, m.radius + 3.0, m.radius + 3.0);
+    } else if (m_hoverIndex >= 0) {
         painter->setPen(QPen(colors.hoverRing, 2.0));
         painter->setBrush(colors.dot);
         painter->drawEllipse(m_screen.at(m_hoverIndex), r + 2.5, r + 2.5);
@@ -316,10 +326,34 @@ int UsMapView::nearestPoint(const QPointF &pos) const
     return best;
 }
 
+int UsMapView::markerAt(const QPointF &pos) const
+{
+    int best = -1;
+    double bestD2 = 0.0;
+    for (int i = 0; i < m_groups.size(); ++i) {
+        const Marker &m = m_groups.at(i);
+        const QPointF d = m.pos - pos;
+        const double d2 = d.x() * d.x() + d.y() * d.y();
+        const double reach = m.radius + 4.0; // a little slack around small dots
+        if (d2 <= reach * reach && (best < 0 || d2 < bestD2)) {
+            best = i;
+            bestD2 = d2;
+        }
+    }
+    return best;
+}
+
 void UsMapView::hoverMoveEvent(QHoverEvent *event)
 {
     const QPointF pos = event->position();
-    const int point = nearestPoint(pos);
+    // Markers (grouped places) first, else the nearest single dot.
+    const int marker = m_groups.isEmpty() ? -1 : markerAt(pos);
+    const int point = marker >= 0 ? m_groups.at(marker).first
+                                  : (m_groups.isEmpty() ? nearestPoint(pos) : -1);
+    m_hoverMarker = marker;
+    m_hoverCount = marker >= 0 ? m_groups.at(marker).count : (point >= 0 ? 1 : 0);
+    m_hoverLabel = marker >= 0 ? m_groups.at(marker).label
+                               : (point >= 0 ? m_labels.value(point) : QString());
     int state = -1;
     if (point < 0)
         state = UsMap::bundledOutline().stateAt(m_toScreen.inverted().map(pos));
@@ -338,6 +372,9 @@ void UsMapView::hoverLeaveEvent(QHoverEvent *event)
 {
     Q_UNUSED(event)
     m_hoverIndex = -1;
+    m_hoverMarker = -1;
+    m_hoverCount = 0;
+    m_hoverLabel.clear();
     m_hoverStateIndex = -1;
     m_hoverState.clear();
     emit hoverChanged();

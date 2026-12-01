@@ -1,6 +1,8 @@
 #include "histogrambackend.h"
 
 #include "axisticks.h"
+
+#include <cmath>
 #include "chartdata.h"
 #include "modelaccess.h"
 
@@ -125,4 +127,32 @@ QVariantMap HistogramBackend::xAxis() const
     if (m_edges.size() < 2)
         return AxisTicks::toVariant(AxisTicks::nice(0.0, 1.0));
     return AxisTicks::toVariant(AxisTicks::nice(m_edges.first(), m_edges.last()));
+}
+
+int HistogramBackend::binAt(double x) const
+{
+    if (m_counts.isEmpty() || m_edges.size() != m_counts.size() + 1 || x < m_edges.first()
+        || x > m_edges.last())
+        return -1;
+    for (int i = 0; i < m_counts.size(); ++i) {
+        if (x <= m_edges.at(i + 1))
+            return i;
+    }
+    return int(m_counts.size()) - 1;
+}
+
+QVariantMap HistogramBackend::binInfo(int index) const
+{
+    if (index < 0 || index >= m_counts.size())
+        return {};
+    int total = 0;
+    for (const int c : m_counts)
+        total += c;
+    const int count = m_counts.at(index);
+    const int share = total > 0 ? int(std::lround(100.0 * count / total)) : 0;
+    return {{QStringLiteral("title"), count == 1 ? tr("1 row (%1%)").arg(share)
+                                                 : tr("%1 rows (%2%)").arg(count).arg(share)},
+            {QStringLiteral("lines"), QStringList{tr("%1: %2 to %3").arg(m_yColumn,
+                                                   AxisTicks::fullNumber(m_edges.value(index)),
+                                                   AxisTicks::fullNumber(m_edges.value(index + 1)))}}};
 }

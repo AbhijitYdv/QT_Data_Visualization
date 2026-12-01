@@ -2,6 +2,7 @@
 #define AXISTICKS_H
 
 #include <QList>
+#include <QLocale>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -108,6 +109,25 @@ inline Axis nice(double lo, double hi, int maxTicks = 6)
         axis.labels << label;
     }
     return axis;
+}
+
+// A number in full for tooltips: "1,550,000", "-74.906", "0.25"
+// (thousands separators, up to 4 decimals, no trailing zeros).
+inline QString fullNumber(double value)
+{
+    if (!std::isfinite(value))
+        return QStringLiteral("–");
+    if (value != 0.0 && (std::fabs(value) >= 1e15 || std::fabs(value) < 1e-4))
+        return QString::number(value, 'g', 4);
+    static const QLocale english(QLocale::English, QLocale::UnitedStates);
+    QString text = english.toString(value, 'f', 4);
+    if (text.contains(QLatin1Char('.'))) {
+        while (text.endsWith(QLatin1Char('0')))
+            text.chop(1);
+        if (text.endsWith(QLatin1Char('.')))
+            text.chop(1);
+    }
+    return text == QLatin1String("-0") ? QStringLiteral("0") : text;
 }
 
 // For QML: { min, max, values, labels }.

@@ -45,6 +45,10 @@ public:
     QVariantList edges() const;
     int maxCount() const { return m_maxCount; }
     QVariantMap xAxis() const;
+    // Hover: the bin holding value x (-1 outside), and { title, lines } for a bin:
+    // "6 rows (35%)" / "population: 120 to 135".
+    Q_INVOKABLE int binAt(double x) const;
+    Q_INVOKABLE QVariantMap binInfo(int index) const;
 
     // Bars as one outline for an AreaSeries' upper LineSeries (one repaint).
     Q_INVOKABLE void fillSeries(QObject *series) const;

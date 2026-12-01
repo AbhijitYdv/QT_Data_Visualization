@@ -1,6 +1,10 @@
 #include "xybackend.h"
 
 #include "axisticks.h"
+#include <QLocale>
+#include <QDateTime>
+#include <QTimeZone>
+#include "modelaccess.h"
 
 #include <QMetaObject>
 #include <QVector>
@@ -93,6 +97,7 @@ int XYBackend::role(const char *name) const
 void XYBackend::buildPoints()
 {
     m_points.clear();
+    m_pointRows.clear();
     m_xIsDate = false;
     m_sortedByX = false;
 
@@ -115,7 +120,8 @@ void XYBackend::buildPoints()
         order.append({m_model->index(r, 0).data(sourceRowRole).toInt(), r});
     std::sort(order.begin(), order.end());
 
-    m_points.reserve(rows);
+    QVector<QPair<QPointF, int>> collected; // (point, model row)
+    collected.reserve(rows);
     int shownRows = 0;
     for (const auto &entry : std::as_const(order)) {
         const int r = entry.second;
@@ -130,13 +136,19 @@ void XYBackend::buildPoints()
                 continue;
             x = xv.toDouble();
         }
-        m_points.append(QPointF(x, yv.toDouble()));
+        collected.append({QPointF(x, yv.toDouble()), r});
     }
 
     if (xCol >= 0) {
-        std::stable_sort(m_points.begin(), m_points.end(),
-                         [](const QPointF &a, const QPointF &b) { return a.x() < b.x(); });
+        std::stable_sort(collected.begin(), collected.end(),
+                         [](const auto &a, const auto &b) { return a.first.x() < b.first.x(); });
         m_sortedByX = true;
+    }
+    m_points.reserve(collected.size());
+    m_pointRows.reserve(collected.size());
+    for (const auto &entry : std::as_const(collected)) {
+        m_points.append(entry.first);
+        m_pointRows.append(entry.second);
     }
 }
 
@@ -211,4 +223,56 @@ QVariantMap XYBackend::yAxisFromZero() const
         return AxisTicks::toVariant(AxisTicks::nice(0.0, 1.0));
     return AxisTicks::toVariant(AxisTicks::nice(std::min(0.0, m_dataMinY),
                                                 std::max(0.0, m_dataMaxY)));
+}
+
+// ---------------- Hover ----------------
+
+int XYBackend::nearestPoint(double x, double y, double xPerPx, double yPerPx, double maxPx) const
+{
+    if (m_points.isEmpty() || !(xPerPx > 0.0) || !(yPerPx > 0.0))
+        return -1;
+    int best = -1;
+    double bestD2 = maxPx * maxPx;
+    for (int i = 0; i < m_points.size(); ++i) {
+        const double dx = (m_points.at(i).x() - x) / xPerPx;
+        const double dy = (m_points.at(i).y() - y) / yPerPx;
+        const double d2 = dx * dx + dy * dy;
+        if (d2 <= bestD2) {
+            bestD2 = d2;
+            best = i;
+        }
+    }
+    return best;
+}
+
+QString XYBackend::xName() const
+{
+    return columnIndex(m_xColumn) >= 0 ? m_xColumn : QStringLiteral("Row #");
+}
+
+QString XYBackend::xText(double x) const
+{
+    if (!m_xIsDate)
+        return AxisTicks::fullNumber(x);
+    // Dates are stored in UTC, and a date without a time at noon UTC (see
+    // parserutils): show them in UTC, and noon as the date alone ("Jan 1, 2024"),
+    // so the time zone never shifts the day.
+    const QDateTime when = QDateTime::fromMSecsSinceEpoch(qint64(x), QTimeZone::utc());
+    static const QLocale english(QLocale::English, QLocale::UnitedStates);
+    return when.time() == QTime(12, 0) ? english.toString(when, QStringLiteral("MMM d, yyyy"))
+                                       : english.toString(when, QStringLiteral("MMM d, yyyy, h:mm AP"));
+}
+
+QVariantMap XYBackend::pointInfo(int index) const
+{
+    if (index < 0 || index >= m_points.size())
+        return {};
+    const QPointF p = m_points.at(index);
+    QStringList lines;
+    lines << QStringLiteral("%1: %2").arg(xName(), xText(p.x()));
+    lines += ModelAccess::rowLines(m_model, m_pointRows.value(index, -1), {m_xColumn, m_yColumn}, 3);
+    return {{QStringLiteral("x"), p.x()},
+            {QStringLiteral("y"), p.y()},
+            {QStringLiteral("title"), QStringLiteral("%1: %2").arg(m_yColumn, AxisTicks::fullNumber(p.y()))},
+            {QStringLiteral("lines"), lines}};
 }

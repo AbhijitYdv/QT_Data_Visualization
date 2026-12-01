@@ -42,6 +42,7 @@ Item {
     }
 
     function reload() {
+        clearHover()
         pie.clear()
         const b = root.backend
         if (!b)
@@ -110,6 +111,75 @@ Item {
             id: pie
             size: 0.85
             holeSize: 0.5
+
+            // Hover: outline the slice and show its numbers.
+            onHovered: function(slice, state) {
+                let index = -1
+                for (let i = 0; i < pie.count; ++i)
+                    if (pie.at(i) === slice)
+                        index = i
+                if (state && !root.exporting && root.backend && index >= 0) {
+                    root.hoverIndex = index
+                    root.hoverInfo = root.backend.sliceInfo(index)
+                    slice.borderColor = root.theme.text
+                    slice.borderWidth = 3
+                } else {
+                    slice.borderColor = root.theme.surface
+                    slice.borderWidth = 2
+                    if (index === root.hoverIndex)
+                        root.clearHover()
+                }
+            }
+        }
+
+        // Positions in chart coordinates (see root.hoverPos).
+        HoverHandler {
+            enabled: !root.exporting
+            onPointChanged: root.hoverPos = Qt.point(chart.x + point.position.x, chart.y + point.position.y)
+            onHoveredChanged: if (!hovered) root.clearHover()
+        }
+    }
+
+    // ---------------- Hover ----------------
+    property int hoverIndex: -1
+    property var hoverInfo: ({})
+    property point hoverPos: Qt.point(0, 0)
+    function clearHover() {
+        hoverIndex = -1
+        hoverInfo = ({})
+    }
+    onExportingChanged: clearHover()
+
+    Rectangle {
+        visible: root.hoverIndex >= 0 && !root.exporting
+        z: 20
+        x: Math.max(4, Math.min(root.hoverPos.x + 14, root.width - width - 4))
+        y: Math.max(4, Math.min(root.hoverPos.y + 14, root.height - height - 4))
+        width: tipColumn.implicitWidth + 18
+        height: tipColumn.implicitHeight + 12
+        radius: 4
+        color: "#22292d"
+        border.color: "#2f383d"
+
+        Column {
+            id: tipColumn
+            anchors.centerIn: parent
+            spacing: 3
+            Text {
+                text: root.hoverInfo.title || ""
+                color: "#e6e8ea"
+                font.pixelSize: 12
+                font.bold: true
+            }
+            Repeater {
+                model: root.hoverInfo.lines || []
+                Text {
+                    required property string modelData
+                    text: modelData
+                    color: "#8a9399"
+                    font.pixelSize: 11
+                }
+            }
         }
     }
 

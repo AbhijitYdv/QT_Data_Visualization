@@ -29,6 +29,9 @@ Item {
             root.backend.fillMap(map)
     }
 
+    // Up to 150 px each, narrower so all three fit in a small card.
+    readonly property real pickerWidth: Math.max(90, Math.min(150, (width - 16 - 2 * 12) / 3))
+
     Row {
         id: pickers
         anchors.top: parent.top
@@ -38,7 +41,7 @@ Item {
         visible: root.backend && root.backend.numberColumns.length > 0 && !root.exporting
 
         ColumnPicker {
-            width: 150
+            width: root.pickerWidth
             label: qsTr("Latitude")
             options: root.backend ? root.backend.numberColumns : []
             current: root.backend ? root.backend.latColumn : ""
@@ -46,7 +49,7 @@ Item {
         }
 
         ColumnPicker {
-            width: 150
+            width: root.pickerWidth
             label: qsTr("Longitude")
             options: root.backend ? root.backend.numberColumns : []
             current: root.backend ? root.backend.lonColumn : ""
@@ -56,7 +59,7 @@ Item {
         // Names the markers when there are few places ("Glassboro").
         ColumnPicker {
             readonly property string noneText: qsTr("(none)")
-            width: 150
+            width: root.pickerWidth
             visible: root.backend !== null && root.backend.textColumns.length > 0
             label: qsTr("Label")
             options: root.backend ? [noneText].concat(root.backend.textColumns) : []
@@ -65,12 +68,14 @@ Item {
         }
     }
 
-    // How many rows are on the map, and why any are not.
+    // How many rows are on the map, and why any are not (bottom right, clear of
+    // the pickers even in a narrow card).
     Text {
         anchors.right: parent.right
-        anchors.bottom: pickers.bottom
+        anchors.bottom: parent.bottom
         anchors.rightMargin: 12
-        anchors.bottomMargin: 6
+        anchors.bottomMargin: 8
+        z: 5
         visible: root.backend && root.backend.hasCoordinates
                  && map.pointCount + root.backend.outside > 0
         text: !root.backend ? ""
@@ -98,28 +103,53 @@ Item {
         anchors.margins: 4
     }
 
-    // Tooltip: the hovered row, or the hovered state's name
+    // Tooltip: the hovered place (its label, how many rows, the first row's
+    // values), or the hovered state's name. Not in exports.
     Rectangle {
         id: tip
-        readonly property string body: map.hoveredRow >= 0 && root.backend
-                                        ? root.backend.rowSummary(map.hoveredRow)
-                                        : map.hoveredState
-        visible: body !== ""
+        readonly property bool onPlace: map.hoveredRow >= 0 && root.backend !== null
+        readonly property string title: onPlace
+                                         ? (map.hoveredLabel !== "" ? map.hoveredLabel
+                                                                    : qsTr("%1 rows here").arg(map.hoveredCount))
+                                         : map.hoveredState
+        readonly property string body: {
+            if (!onPlace)
+                return ""
+            const summary = root.backend.rowSummary(map.hoveredRow)
+            if (map.hoveredCount > 1)
+                return (map.hoveredLabel !== "" ? qsTr("%1 rows here").arg(map.hoveredCount) + "\n" : "")
+                       + qsTr("First row:") + "\n" + summary
+            return summary
+        }
+        visible: !root.exporting && title !== ""
         x: Math.min(map.x + map.hoverPosition.x + 14, root.width - width - 4)
         y: Math.min(map.y + map.hoverPosition.y + 14, root.height - height - 4)
-        width: tipText.implicitWidth + 16
-        height: tipText.implicitHeight + 10
+        z: 20
+        width: Math.max(tipTitle.implicitWidth, tipText.implicitWidth) + 18
+        height: tipColumn.implicitHeight + 12
         radius: 4
         color: root.theme.hover
         border.color: root.theme.border2
 
-        Text {
-            id: tipText
+        Column {
+            id: tipColumn
             anchors.centerIn: parent
-            text: tip.body
-            color: root.theme.text
-            font.pixelSize: 11
-            lineHeight: 1.2
+            spacing: 3
+            Text {
+                id: tipTitle
+                text: tip.title
+                color: root.theme.text
+                font.pixelSize: 12
+                font.bold: tip.onPlace
+            }
+            Text {
+                id: tipText
+                visible: text !== ""
+                text: tip.body
+                color: root.theme.muted
+                font.pixelSize: 11
+                lineHeight: 1.2
+            }
         }
     }
 

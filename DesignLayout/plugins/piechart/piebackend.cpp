@@ -1,4 +1,8 @@
 #include "piebackend.h"
+
+#include "axisticks.h"
+
+#include <cmath>
 #include "chartdata.h"
 #include "modelaccess.h"
 
@@ -147,4 +151,19 @@ void PieBackend::refresh()
     }
 
     emit changed();
+}
+
+QVariantMap PieBackend::sliceInfo(int index) const
+{
+    if (index < 0 || index >= m_labels.size() || index >= m_values.size())
+        return {};
+    const double v = m_values.at(index).toDouble();
+    const int share = m_total > 0 ? int(std::lround(100.0 * v / m_total)) : 0;
+    QStringList lines;
+    lines << tr("%1: %2 (%3%)").arg(valueName(), AxisTicks::fullNumber(v)).arg(share);
+    if (hasOther() && index == m_labels.size() - 1)
+        lines << tr("Smaller %1 groups merged").arg(groupColumn());
+    if (index == highlight())
+        lines << tr("The filtered group (%1 = %2)").arg(groupColumn(), m_labels.at(index));
+    return {{QStringLiteral("title"), m_labels.at(index)}, {QStringLiteral("lines"), lines}};
 }
