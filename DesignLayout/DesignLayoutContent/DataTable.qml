@@ -75,7 +75,7 @@ Item {
         delegate: Rectangle {
             id: cell
             required property int row
-            required property string display
+            required property string formatted   // numbers with thousands separators
             required property bool numeric
 
             implicitHeight: 28
@@ -87,7 +87,7 @@ Item {
                 rightPadding: 10
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
-                text: cell.display
+                text: cell.formatted
                 color: "#d0d5d8"
                 font.pixelSize: 12
                 elide: Text.ElideRight

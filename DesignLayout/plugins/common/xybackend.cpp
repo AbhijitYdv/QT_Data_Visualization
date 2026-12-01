@@ -98,6 +98,9 @@ void XYBackend::buildPoints()
 {
     m_points.clear();
     m_pointRows.clear();
+    m_rawY.clear();
+    m_logSkipped = 0;
+    m_logBase = 0.0;
     m_xIsDate = false;
     m_sortedByX = false;
 
@@ -144,11 +147,28 @@ void XYBackend::buildPoints()
                          [](const auto &a, const auto &b) { return a.first.x() < b.first.x(); });
         m_sortedByX = true;
     }
+    // Log scale: only positive values, plotted as log10 shifted to the lowest decade.
+    if (m_logY) {
+        double minPositive = 0.0;
+        for (const auto &entry : std::as_const(collected)) {
+            const double y = entry.first.y();
+            if (y > 0.0 && (minPositive == 0.0 || y < minPositive))
+                minPositive = y;
+        }
+        m_logBase = minPositive > 0.0 ? std::floor(std::log10(minPositive)) : 0.0;
+    }
     m_points.reserve(collected.size());
     m_pointRows.reserve(collected.size());
+    m_rawY.reserve(collected.size());
     for (const auto &entry : std::as_const(collected)) {
-        m_points.append(entry.first);
+        const double y = entry.first.y();
+        if (m_logY && !(y > 0.0)) {
+            ++m_logSkipped;
+            continue;
+        }
+        m_points.append(QPointF(entry.first.x(), plotY(y)));
         m_pointRows.append(entry.second);
+        m_rawY.append(y);
     }
 }
 
@@ -205,6 +225,8 @@ QVariantMap XYBackend::xAxis() const
 
 QVariantMap XYBackend::yAxis() const
 {
+    if (m_logY)
+        return logAxis();
     double lo = m_minY;
     double hi = m_maxY;
     if (!m_points.isEmpty()) {
@@ -219,6 +241,8 @@ QVariantMap XYBackend::yAxis() const
 
 QVariantMap XYBackend::yAxisFromZero() const
 {
+    if (m_logY)
+        return logAxis(); // bars start at the lowest decade
     if (m_points.isEmpty())
         return AxisTicks::toVariant(AxisTicks::nice(0.0, 1.0));
     return AxisTicks::toVariant(AxisTicks::nice(std::min(0.0, m_dataMinY),
@@ -273,6 +297,91 @@ QVariantMap XYBackend::pointInfo(int index) const
     lines += ModelAccess::rowLines(m_model, m_pointRows.value(index, -1), {m_xColumn, m_yColumn}, 3);
     return {{QStringLiteral("x"), p.x()},
             {QStringLiteral("y"), p.y()},
-            {QStringLiteral("title"), QStringLiteral("%1: %2").arg(m_yColumn, AxisTicks::fullNumber(p.y()))},
+            {QStringLiteral("title"), QStringLiteral("%1: %2").arg(m_yColumn, AxisTicks::fullNumber(m_rawY.value(index)))},
             {QStringLiteral("lines"), lines}};
+}
+
+// ---------------- Log scale, reference lines, empty reason ----------------
+
+void XYBackend::setLogY(bool on)
+{
+    if (m_logY == on)
+        return;
+    m_logY = on;
+    refresh();
+}
+
+double XYBackend::plotY(double raw) const
+{
+    if (!m_logY)
+        return raw;
+    return raw > 0.0 ? std::log10(raw) - m_logBase : std::numeric_limits<double>::quiet_NaN();
+}
+
+QVariantMap XYBackend::logAxis() const
+{
+    // Ticks on powers of ten from the lowest decade, labelled in the axis unit
+    // ("0.01", "0.1", "1", "10" with the title "... (millions)").
+    double maxRaw = 0.0;
+    for (const double y : m_rawY)
+        maxRaw = std::max(maxRaw, y);
+    if (m_rawY.isEmpty())
+        return AxisTicks::toVariant(AxisTicks::nice(0.0, 1.0));
+    const int decades = std::max(1, int(std::ceil(std::log10(maxRaw) - m_logBase - 1e-9)));
+    AxisTicks::Axis axis;
+    AxisTicks::unitFor(maxRaw, &axis.unitSize, &axis.unit);
+    axis.min = 0.0;
+    axis.max = decades;
+    for (int k = 0; k <= decades; ++k) {
+        axis.values << double(k);
+        axis.labels << AxisTicks::inUnit(std::pow(10.0, k + m_logBase), axis.unitSize);
+    }
+    QVariantMap map = AxisTicks::toVariant(axis);
+    map.insert(QStringLiteral("log"), true);
+    return map;
+}
+
+QVariantList XYBackend::refLines() const
+{
+    if (m_rawY.isEmpty())
+        return {};
+    QVector<double> sorted = m_rawY;
+    std::sort(sorted.begin(), sorted.end());
+    double sum = 0.0;
+    for (const double y : sorted)
+        sum += y;
+    const double mean = sum / double(sorted.size());
+    const qsizetype n = sorted.size();
+    const double median = n % 2 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
+    QVariantList out;
+    out << QVariantMap{{QStringLiteral("name"), QStringLiteral("average")},
+                       {QStringLiteral("label"), tr("Average %1").arg(AxisTicks::compact(mean))},
+                       {QStringLiteral("value"), plotY(mean)}};
+    out << QVariantMap{{QStringLiteral("name"), QStringLiteral("median")},
+                       {QStringLiteral("label"), tr("Median %1").arg(AxisTicks::compact(median))},
+                       {QStringLiteral("value"), plotY(median)}};
+    return out;
+}
+
+QString XYBackend::emptyReason() const
+{
+    if (!m_points.isEmpty())
+        return {};
+    if (!m_model || m_model->rowCount() == 0)
+        return tr("Load a dataset to see this chart");
+    const int typeRole = role("columnType");
+    auto isText = [&](const QString &name) {
+        const int c = columnIndex(name);
+        return c >= 0 && typeRole >= 0
+               && m_model->headerData(c, Qt::Horizontal, typeRole).toInt() == 0; // CellType::Text
+    };
+    if (columnIndex(m_yColumn) < 0)
+        return tr("Pick a number column for Y");
+    if (isText(m_yColumn))
+        return tr("Y needs numbers: \"%1\" is a text column").arg(m_yColumn);
+    if (isText(m_xColumn))
+        return tr("X needs numbers or dates: \"%1\" is a text column").arg(m_xColumn);
+    if (m_logY && m_logSkipped > 0)
+        return tr("No values above 0 to show on a log scale");
+    return tr("No rows with a value in both X and Y");
 }

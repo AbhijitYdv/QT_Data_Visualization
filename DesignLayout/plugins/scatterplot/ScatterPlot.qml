@@ -23,7 +23,7 @@ ChartView {
     antialiasing: true
     backgroundColor: "transparent"
     plotAreaColor: "transparent"
-    margins.top: 4
+    margins.top: 30   // room for the options toolbar
     margins.bottom: 20   // room for the X axis title
     margins.left: 22     // room for the Y axis title
     margins.right: 4
@@ -83,9 +83,105 @@ ChartView {
     Text {
         anchors.centerIn: parent
         visible: !chart.backend || chart.backend.pointCount === 0
-        text: qsTr("Load a dataset to see this chart")
+        text: chart.backend ? chart.backend.emptyReason : qsTr("Load a dataset to see this chart")
         color: chart.theme.faint
         font.pixelSize: 13
+    }
+
+    // ---------------- View options: toolbar (top right), stored per chart type ----------------
+    // `options` comes from pluginManager (through PluginView); changes go back
+    // with optionChanged, so exports of this chart use the same settings.
+    property var options: ({})
+    signal optionChanged(string key, var value)
+    function applyOptions() {
+        if (backend && "logY" in backend && backend.logY !== (options.logY === true))
+            backend.logY = options.logY === true
+    }
+    onOptionsChanged: applyOptions()
+
+    Row {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: 8
+        anchors.topMargin: 4
+        spacing: 6
+        z: 10
+        visible: !chart.exporting && chart.backend !== null
+        Repeater {
+            model: [
+            { key: "logY", label: qsTr("Log scale") },
+            { key: "refLines", label: qsTr("Average & median") }
+            ]
+            Rectangle {
+                required property var modelData
+                readonly property bool on: chart.options[modelData.key] === true
+                width: chipLabel.implicitWidth + 16
+                height: 20
+                radius: 10
+                color: on ? "#1f2d29" : (chipMouse.containsMouse ? "#22292d" : "transparent")
+                border.color: on ? "#4f9a86" : "#3a4348"
+                Text {
+                    id: chipLabel
+                    anchors.centerIn: parent
+                    text: modelData.label
+                    color: parent.on ? "#e6e8ea" : "#8a9399"
+                    font.pixelSize: 10
+                }
+                MouseArea {
+                    id: chipMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: chart.optionChanged(modelData.key, !parent.on)
+                }
+            }
+        }
+    }
+
+    // Values a log scale can't show (0 or below), under the toolbar.
+    Text {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: 10
+        anchors.topMargin: 26
+        visible: chart.backend !== null && chart.backend.logY && chart.backend.logSkipped > 0
+        text: chart.backend ? qsTr("%1 values ≤ 0 not shown (log scale)").arg(chart.backend.logSkipped) : ""
+        color: chart.theme.muted
+        font.pixelSize: 10
+    }
+
+    // ---------------- Average and median lines (dashed, labelled at the right) ----------------
+    Repeater {
+        model: chart.options.refLines === true && chart.backend ? chart.backend.refLines : []
+        Item {
+            required property var modelData
+            required property int index
+            // plotArea in the expression so the line follows resizes.
+            readonly property real lineY: chart.plotArea.height >= 0
+                ? chart.mapToPosition(Qt.point(chart.backend.minX, modelData.value), chart.hoverSeries).y : 0
+            readonly property color tint: index === 0 ? "#c9b458" : "#b46aa8"
+            visible: isFinite(lineY) && lineY >= chart.plotArea.y && lineY <= chart.plotArea.y + chart.plotArea.height
+            x: chart.plotArea.x
+            y: lineY
+            width: chart.plotArea.width
+            z: 5
+
+            Row {
+                spacing: 4
+                Repeater {
+                    model: Math.max(0, Math.floor(parent.parent.width / 8))
+                    Rectangle { width: 4; height: 1.5; color: tint }
+                }
+            }
+            Text {
+                anchors.right: parent.right
+                anchors.bottom: parent.top
+                anchors.bottomMargin: 1
+                text: modelData.label
+                color: tint
+                font.pixelSize: 10
+            }
+        }
     }
 
     // ---------------- Axis titles: Y on the left (turned), X along the bottom ----------------
@@ -238,5 +334,5 @@ ChartView {
         function onChanged() { chart.reload() }
     }
 
-    onBackendChanged: reload()
+    onBackendChanged: { applyOptions(); reload() }
 }

@@ -1,4 +1,6 @@
 #include "datasettablemodel.h"
+
+#include <QRegularExpression>
 #include "parserutils.h"
 
 #include <algorithm>
@@ -105,6 +107,21 @@ int DatasetTableModel::columnCount(const QModelIndex &parent) const
     return parent.isValid() ? 0 : static_cast<int>(m_table.headers.size());
 }
 
+// "8804000" -> "8,804,000", "-1234.50" -> "-1,234.50": thousands separators,
+// the cell's own decimals kept. Anything else (1e6, "$12", text) as it is.
+QString DatasetTableModel::formatNumberCell(const QString &cell)
+{
+    static const QRegularExpression plain(QStringLiteral("^\\s*([-+]?)(\\d+)(\\.\\d+)?\\s*$"));
+    const QRegularExpressionMatch m = plain.match(cell);
+    if (!m.hasMatch() || m.captured(2).size() < 4)
+        return cell;
+    QString digits = m.captured(2);
+    for (int i = int(digits.size()) - 3; i > 0; i -= 3)
+        digits.insert(i, QLatin1Char(','));
+    return (m.captured(1) == QLatin1String("-") ? QStringLiteral("-") : QString()) + digits
+           + m.captured(3);
+}
+
 QVariant DatasetTableModel::data(const QModelIndex &index, int role) const
 {
     if (!checkIndex(index, CheckIndexOption::IndexIsValid))
@@ -128,6 +145,12 @@ QVariant DatasetTableModel::data(const QModelIndex &index, int role) const
     }
     case SourceRowRole:
         return m_order.at(index.row());
+    case FormattedRole: {
+        const QString &cell = m_table.rows.at(m_order.at(index.row())).at(index.column());
+        if (m_table.types.value(index.column()) != static_cast<int>(CellType::Number))
+            return cell;
+        return formatNumberCell(cell);
+    }
     default:
         return {};
     }
@@ -152,5 +175,6 @@ QHash<int, QByteArray> DatasetTableModel::roleNames() const
     names.insert(ValueRole, "value");
     names.insert(SourceRowRole, "sourceRow");
     names.insert(ColumnTypeRole, "columnType");
+    names.insert(FormattedRole, "formatted");
     return names;
 }

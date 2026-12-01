@@ -47,6 +47,13 @@ Item {
                 if ("filterValue" in b)
                     b.filterValue = Qt.binding(() => graphController.filterValue)
             }
+            // View options (log scale, sort, reference lines...) live in
+            // pluginManager per plugin id; the view reads `options` and asks
+            // for changes with its optionChanged(key, value) signal.
+            if ("options" in item) {
+                item.options = Qt.binding(() => pluginManager.viewOptions[root.pluginId] || ({}))
+                item.optionChanged.connect((key, value) => pluginManager.setViewOption(root.pluginId, key, value))
+            }
             // Theme first, so the view's first draw already uses the right colours.
             if ("printTheme" in item)
                 item.printTheme = Qt.binding(() => root.printTheme)

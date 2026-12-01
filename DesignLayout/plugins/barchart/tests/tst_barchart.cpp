@@ -178,6 +178,106 @@ private slots:
         QCOMPARE(b->property("valueLabels").toStringList(), (QStringList{"1.5", "2.5"}));
     }
 
+    // ---------- view options ----------
+    QObject *backendFor(const QList<QStringList> &rows, QObject *parent, DatasetTableModel &model,
+                        const QStringList &types = {"Number", "Number"})
+    {
+        GraphTable t;
+        t.headers = {"x", "y"};
+        for (const QString &type : types)
+            t.types << (type == "Text" ? int(CellType::Text) : int(CellType::Number));
+        t.rows = rows;
+        model.setSource(t, allRows(t));
+        QObject *b = viz->createBackend(&model, parent);
+        b->setProperty("xColumn", "x");
+        b->setProperty("yColumn", "y");
+        QMetaObject::invokeMethod(b, "refresh");
+        return b;
+    }
+
+    void logScale()
+    {
+        DatasetTableModel model;
+        QObject parent;
+        QObject *b = backendFor({{"1", "23000"}, {"2", "8804000"}, {"3", "0"}, {"4", "676000"}},
+                                &parent, model);
+        b->setProperty("logY", true);
+        // 0 can't be shown on a log scale: left out and counted.
+        QCOMPARE(b->property("pointCount").toInt(), 3);
+        QCOMPARE(b->property("logSkipped").toInt(), 1);
+        // Ticks on powers of ten from 10,000 (lowest decade) to 10,000,000, in millions.
+        const QVariantMap axis = b->property("yAxisFromZero").toMap();
+        QCOMPARE(axis.value("labels").toStringList(), (QStringList{"0.01", "0.1", "1", "10"}));
+        QCOMPARE(axis.value("unit").toString(), QString("millions"));
+        QVERIFY(axis.value("log").toBool());
+        // Bar heights in plot units (log10 - 4), labels and tooltips in data values.
+        const QVariantList values = b->property("values").toList();
+        QCOMPARE(values.size(), 3);
+        QVERIFY(qAbs(values[0].toDouble() - (std::log10(23000.0) - 4)) < 1e-9);
+        QCOMPARE(b->property("valueLabels").toStringList().value(1), QString("8.8"));
+        QVariantMap info;
+        QMetaObject::invokeMethod(b, "barInfo", Q_RETURN_ARG(QVariantMap, info), Q_ARG(int, 1));
+        QCOMPARE(info.value("title").toString(), QString("y: 8,804,000"));
+        // Back to linear: everything shown again.
+        b->setProperty("logY", false);
+        QCOMPARE(b->property("pointCount").toInt(), 4);
+        QCOMPARE(b->property("logSkipped").toInt(), 0);
+    }
+
+    void referenceLines()
+    {
+        DatasetTableModel model;
+        QObject parent;
+        QObject *b = backendFor({{"1", "10"}, {"2", "20"}, {"3", "30"}, {"4", "100"}}, &parent, model);
+        const QVariantList lines = b->property("refLines").toList();
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines[0].toMap().value("label").toString(), QString("Average 40"));
+        QCOMPARE(lines[0].toMap().value("value").toDouble(), 40.0);
+        QCOMPARE(lines[1].toMap().value("label").toString(), QString("Median 25"));
+        // On a log scale the lines move with the points (plot units).
+        b->setProperty("logY", true);
+        const double logAverage = b->property("refLines").toList()[0].toMap().value("value").toDouble();
+        QVERIFY(qAbs(logAverage - (std::log10(40.0) - 1)) < 1e-9);
+    }
+
+    void emptyReasons()
+    {
+        DatasetTableModel model;
+        QObject parent;
+        QObject *b = backendFor({{"Boston", "10"}, {"Austin", "20"}}, &parent, model, {"Text", "Number"});
+        QCOMPARE(b->property("pointCount").toInt(), 0);
+        QCOMPARE(b->property("emptyReason").toString(), QString("X needs numbers or dates: \"x\" is a text column"));
+
+        DatasetTableModel model2;
+        QObject *b2 = backendFor({{"1", "a"}, {"2", "b"}}, &parent, model2, {"Number", "Text"});
+        QCOMPARE(b2->property("emptyReason").toString(), QString("Y needs numbers: \"y\" is a text column"));
+
+        DatasetTableModel model3;
+        QObject *b3 = backendFor({{"1", "-5"}, {"2", "0"}}, &parent, model3);
+        b3->setProperty("logY", true);
+        QCOMPARE(b3->property("emptyReason").toString(), QString("No values above 0 to show on a log scale"));
+
+        DatasetTableModel model4;
+        QObject *b4 = backendFor({{"1", "5"}}, &parent, model4);
+        QCOMPARE(b4->property("emptyReason").toString(), QString());
+    }
+
+    void sortByValue()
+    {
+        DatasetTableModel model;
+        QObject parent;
+        QObject *b = backendFor({{"1", "5"}, {"2", "50"}, {"3", "20"}}, &parent, model);
+        b->setProperty("sortByValue", true);
+        QCOMPARE(b->property("labels").toStringList(), (QStringList{"2", "3", "1"}));
+        QCOMPARE(b->property("valueLabels").toStringList(), (QStringList{"50", "20", "5"}));
+        // Hover follows the sorted bars.
+        QVariantMap info;
+        QMetaObject::invokeMethod(b, "barInfo", Q_RETURN_ARG(QVariantMap, info), Q_ARG(int, 0));
+        QCOMPARE(info.value("title").toString(), QString("y: 50"));
+        b->setProperty("sortByValue", false);
+        QCOMPARE(b->property("labels").toStringList(), (QStringList{"1", "2", "3"}));
+    }
+
     void hoverGroupedBar()
     {
         DatasetTableModel model;

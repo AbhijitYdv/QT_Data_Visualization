@@ -177,3 +177,13 @@ QVariantList PluginManager::pluginList() const
     }
     return list;
 }
+
+void PluginManager::setViewOption(const QString &id, const QString &key, const QVariant &value)
+{
+    QVariantMap options = m_viewOptions.value(id).toMap();
+    if (options.value(key) == value && options.contains(key))
+        return;
+    options.insert(key, value);
+    m_viewOptions.insert(id, options);
+    emit viewOptionsChanged();
+}

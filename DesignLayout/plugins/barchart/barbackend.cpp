@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace {
 QString numberLabel(double x)
@@ -43,41 +44,62 @@ void BarBackend::rebuild()
 {
     m_labels.clear();
     m_values.clear();
+    m_rawValues.clear();
     m_ranges.clear();
     m_displayLabels.clear();
     m_xUnit.clear();
     m_grouped = false;
 
+    // Bars hold the data value (m_rawValues, for labels and tooltips) and its
+    // height in plot units (m_values: log10 on a log scale).
     const QList<QPointF> &pts = points();
-    auto addBar = [this](double x, double y) {
-        m_labels << (xIsDate() ? dateLabel(x) : numberLabel(x));
-        m_values << y;
-    };
-
     const int n = static_cast<int>(pts.size());
     if (n <= m_maxBars) {
-        for (int i = 0; i < n; ++i) {
-            addBar(pts.at(i).x(), pts.at(i).y());
+        for (int i = 0; i < n; ++i)
             m_ranges.append({i, i + 1});
+    } else {
+        m_grouped = true;
+        const double groupSize = static_cast<double>(n) / m_maxBars;
+        for (int g = 0; g < m_maxBars; ++g) {
+            const int start = static_cast<int>(g * groupSize);
+            const int end = std::min(static_cast<int>((g + 1) * groupSize), n);
+            if (start < end)
+                m_ranges.append({start, end});
         }
-        finishLabels();
-        return;
     }
-
-    m_grouped = true;
-    const double groupSize = static_cast<double>(n) / m_maxBars;
-    for (int g = 0; g < m_maxBars; ++g) {
-        const int start = static_cast<int>(g * groupSize);
-        const int end = std::min(static_cast<int>((g + 1) * groupSize), n);
-        if (start >= end)
-            continue;
+    QVector<double> raw;
+    raw.reserve(m_ranges.size());
+    for (const auto &[start, end] : std::as_const(m_ranges)) {
         double sum = 0.0;
         for (int i = start; i < end; ++i)
-            sum += pts.at(i).y();
-        addBar(pts.at(start).x(), sum / (end - start));
-        m_ranges.append({start, end});
+            sum += rawY(i);
+        raw << sum / (end - start);
     }
+
+    // Largest first, when asked.
+    QVector<int> order(m_ranges.size());
+    std::iota(order.begin(), order.end(), 0);
+    if (m_sortByValue)
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return raw[a] > raw[b]; });
+
+    QVector<QPair<int, int>> ranges;
+    for (const int i : std::as_const(order)) {
+        const double x = pts.at(m_ranges.at(i).first).x();
+        m_labels << (xIsDate() ? dateLabel(x) : numberLabel(x));
+        m_rawValues << raw[i];
+        m_values << plotY(raw[i]);
+        ranges << m_ranges.at(i);
+    }
+    m_ranges = ranges;
     finishLabels();
+}
+
+void BarBackend::setSortByValue(bool on)
+{
+    if (m_sortByValue == on)
+        return;
+    m_sortByValue = on;
+    refresh();
 }
 
 QVariantMap BarBackend::barInfo(int index) const
@@ -88,10 +110,10 @@ QVariantMap BarBackend::barInfo(int index) const
     if (end - start == 1)
         return pointInfo(start);
     const QList<QPointF> &pts = points();
-    double lo = pts.at(start).y(), hi = lo;
+    double lo = rawY(start), hi = lo;
     for (int i = start; i < end; ++i) {
-        lo = std::min(lo, pts.at(i).y());
-        hi = std::max(hi, pts.at(i).y());
+        lo = std::min(lo, rawY(i));
+        hi = std::max(hi, rawY(i));
     }
     const QStringList lines = {
         tr("Average of %1 rows").arg(end - start),
@@ -99,7 +121,7 @@ QVariantMap BarBackend::barInfo(int index) const
         tr("Min %1 · Max %2").arg(AxisTicks::fullNumber(lo), AxisTicks::fullNumber(hi)),
     };
     return {{QStringLiteral("title"), QStringLiteral("%1: %2").arg(yColumn(),
-                                         AxisTicks::fullNumber(m_values.at(index).toDouble()))},
+                                         AxisTicks::fullNumber(m_rawValues.value(index)))},
             {QStringLiteral("lines"), lines}};
 }
 
@@ -109,8 +131,8 @@ QStringList BarBackend::valueLabels() const
     const double unitSize = yAxisFromZero().value(QStringLiteral("unitSize"), 1.0).toDouble();
     QStringList out;
     out.reserve(m_values.size());
-    for (const QVariant &v : m_values)
-        out << AxisTicks::inUnit(v.toDouble(), unitSize);
+    for (const double v : m_rawValues)
+        out << AxisTicks::inUnit(v, unitSize);
     return out;
 }
 

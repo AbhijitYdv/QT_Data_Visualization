@@ -56,6 +56,27 @@ class TestChartData : public QObject
     Q_OBJECT
 
 private slots:
+    void formattedNumbers_data()
+    {
+        QTest::addColumn<QString>("cell");
+        QTest::addColumn<QString>("shown");
+        QTest::newRow("big") << "8804000" << "8,804,000";
+        QTest::newRow("decimals kept") << "-1234.50" << "-1,234.50";
+        QTest::newRow("small") << "950" << "950";
+        QTest::newRow("lat") << "40.7128" << "40.7128";
+        QTest::newRow("plus") << "+12345" << "12,345";
+        QTest::newRow("exponent") << "1e6" << "1e6";
+        QTest::newRow("currency") << "$1200" << "$1200";
+        QTest::newRow("already grouped") << "1,200" << "1,200";
+        QTest::newRow("empty") << "" << "";
+    }
+    void formattedNumbers()
+    {
+        QFETCH(QString, cell);
+        QFETCH(QString, shown);
+        QCOMPARE(DatasetTableModel::formatNumberCell(cell), shown);
+    }
+
     void groupsFromLabels()
     {
         // Same rules as the table version: blanks, NaN values, largest first.
