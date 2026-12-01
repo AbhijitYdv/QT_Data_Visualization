@@ -96,6 +96,29 @@ private slots:
         QVERIFY(a.min <= lo && a.max >= hi);
     }
 
+    void compactNumbers_data()
+    {
+        QTest::addColumn<double>("value");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("1.55M") << 1550000.0 << "1.55M";
+        QTest::newRow("38K") << 38000.0 << "38K";
+        QTest::newRow("2.8K") << 2800.0 << "2.8K";
+        QTest::newRow("123K") << 123456.0 << "123K";
+        QTest::newRow("rounds up a unit") << 999999.0 << "1M";
+        QTest::newRow("950") << 950.0 << "950";
+        QTest::newRow("12.5") << 12.5 << "12.5";
+        QTest::newRow("0.25") << 0.25 << "0.25";
+        QTest::newRow("negative") << -12500.0 << "-12.5K";
+        QTest::newRow("zero") << 0.0 << "0";
+        QTest::newRow("billions") << 4.2e9 << "4.2B";
+    }
+    void compactNumbers()
+    {
+        QFETCH(double, value);
+        QFETCH(QString, text);
+        QCOMPARE(AxisTicks::compact(value), text);
+    }
+
     void niceTicksSingleValueAndBadInput()
     {
         const AxisTicks::Axis one = AxisTicks::nice(5.0, 5.0);

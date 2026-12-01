@@ -2,6 +2,7 @@
 
 #include "axisticks.h"
 
+#include <algorithm>
 #include <cmath>
 #include "chartdata.h"
 #include "modelaccess.h"
@@ -82,6 +83,15 @@ void PieBackend::scheduleRefresh()
     QMetaObject::invokeMethod(this, [this] { refresh(); }, Qt::QueuedConnection);
 }
 
+void PieBackend::setMaxSlices(int slices)
+{
+    slices = std::max(0, slices);
+    if (slices == m_maxSlices)
+        return;
+    m_maxSlices = slices;
+    scheduleRefresh();
+}
+
 void PieBackend::refresh()
 {
     m_queued = false;
@@ -138,7 +148,7 @@ void PieBackend::refresh()
         const QString filterLabel = m_filterValue.isEmpty()
                                         ? QCoreApplication::translate("ChartData", "(blank)")
                                         : m_filterValue;
-        const auto groups = ChartData::groups(labels, values);
+        const auto groups = ChartData::groups(labels, values, m_maxSlices);
         for (const ChartData::Group &g : groups) {
             if (byFilter && !g.isOther && g.label == filterLabel)
                 m_highlight = static_cast<int>(m_labels.size());

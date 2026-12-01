@@ -12,6 +12,7 @@ ChartView {
         readonly property color faint: chart.printTheme ? "#8a9399" : "#5a6369"
         readonly property color grid: chart.printTheme ? "#e6e9eb" : "#262c30"
         readonly property color muted: chart.printTheme ? "#5a6369" : "#8a9399"
+        readonly property color text2: chart.printTheme ? "#2a3034" : "#c9ced2"
     }
 
     property QtObject backend
@@ -22,8 +23,8 @@ ChartView {
     backgroundColor: "transparent"
     plotAreaColor: "transparent"
     margins.top: 4
-    margins.bottom: 4
-    margins.left: 4
+    margins.bottom: 36   // room for our category labels and the X axis title
+    margins.left: 22     // room for the Y axis title
     margins.right: 4
 
     // Share of each category slot a bar fills (also used by the hover outline;
@@ -37,6 +38,7 @@ ChartView {
         axisX: BarCategoryAxis {
             id: axisX
             categories: chart.backend ? chart.backend.labels : []
+            labelsVisible: false   // drawn below by barLabels (no "…" with many bars)
             labelsColor: chart.theme.muted
             labelsFont.pixelSize: 10
             gridVisible: false
@@ -77,6 +79,73 @@ ChartView {
         text: qsTr("Load a dataset to see this chart")
         color: chart.theme.faint
         font.pixelSize: 13
+    }
+
+    // ---------------- Category labels under the bars ----------------
+    // Every Nth one when there are many bars (about 64 px each), so labels stay
+    // readable instead of all turning into "…".
+    readonly property int barCount: backend ? backend.values.length : 0
+    readonly property real slotWidth: barCount > 0 ? plotArea.width / barCount : 0
+    readonly property int labelEvery: barCount > 0 ? Math.max(1, Math.ceil(64 / Math.max(1, slotWidth))) : 1
+
+    Repeater {
+        model: chart.barCount
+        Text {
+            required property int index
+            visible: index % chart.labelEvery === 0
+            text: chart.backend ? chart.backend.displayLabels[index] : ""
+            color: chart.theme.muted
+            font.pixelSize: 10
+            width: Math.min(implicitWidth, chart.slotWidth * chart.labelEvery - 4)
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            x: chart.plotArea.x + chart.slotWidth * (index + 0.5) - width / 2
+            y: chart.plotArea.y + chart.plotArea.height + 4
+        }
+    }
+
+    // ---------------- Value on each bar ("1.55M", "38K") ----------------
+    // So small bars next to a big one can still be read. Only with room for them.
+    readonly property bool showValues: barCount > 0 && barCount <= 24 && slotWidth >= 26
+
+    Repeater {
+        model: chart.showValues ? chart.barCount : 0
+        Text {
+            required property int index
+            readonly property real value: chart.backend ? chart.backend.values[index] : 0
+            // plotArea in the expression so it follows resizes.
+            readonly property real tipY: chart.plotArea.height >= 0
+                ? chart.mapToPosition(Qt.point(index, value), series).y : 0
+            text: chart.backend ? chart.backend.valueLabels[index] : ""
+            color: chart.theme.text2
+            font.pixelSize: 10
+            x: chart.plotArea.x + chart.slotWidth * (index + 0.5) - width / 2
+            y: value >= 0 ? tipY - height - 1 : tipY + 1
+        }
+    }
+
+    // ---------------- Axis titles: Y on the left (turned), X along the bottom ----------------
+    Text {
+        text: chart.backend ? chart.backend.yTitle : ""
+        visible: text !== ""
+        color: chart.theme.muted
+        font.pixelSize: 11
+        width: Math.min(implicitWidth, chart.plotArea.height)
+        elide: Text.ElideRight
+        rotation: -90
+        x:  10 - width / 2
+        y:  chart.plotArea.y + chart.plotArea.height / 2 - height / 2
+    }
+    Text {
+        text: chart.backend ? chart.backend.xTitle : ""
+        visible: text !== ""
+        color: chart.theme.muted
+        font.pixelSize: 11
+        width: Math.min(implicitWidth, chart.plotArea.width)
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignHCenter
+        x:  chart.plotArea.x + chart.plotArea.width / 2 - width / 2
+        y:  chart.height - height - 1
     }
 
     // ---------------- Hover: the bar under the cursor -> lighter bar + tooltip ----------------

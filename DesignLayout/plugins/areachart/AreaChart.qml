@@ -24,8 +24,8 @@ ChartView {
     backgroundColor: "transparent"
     plotAreaColor: "transparent"
     margins.top: 4
-    margins.bottom: 4
-    margins.left: 4
+    margins.bottom: 20   // room for the X axis title
+    margins.left: 22     // room for the Y axis title
     margins.right: 4
 
     CategoryAxis {
@@ -89,6 +89,30 @@ ChartView {
         text: qsTr("Load a dataset to see this chart")
         color: chart.theme.faint
         font.pixelSize: 13
+    }
+
+    // ---------------- Axis titles: Y on the left (turned), X along the bottom ----------------
+    Text {
+        text: chart.backend ? chart.backend.yTitle : ""
+        visible: text !== ""
+        color: chart.theme.muted
+        font.pixelSize: 11
+        width: Math.min(implicitWidth, chart.plotArea.height)
+        elide: Text.ElideRight
+        rotation: -90
+        x:  10 - width / 2
+        y:  chart.plotArea.y + chart.plotArea.height / 2 - height / 2
+    }
+    Text {
+        text: chart.backend ? chart.backend.xTitle : ""
+        visible: text !== ""
+        color: chart.theme.muted
+        font.pixelSize: 11
+        width: Math.min(implicitWidth, chart.plotArea.width)
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignHCenter
+        x:  chart.plotArea.x + chart.plotArea.width / 2 - width / 2
+        y:  chart.height - height - 1
     }
 
     // ---------------- Hover: nearest point -> ring + tooltip (not in exports) ----------------

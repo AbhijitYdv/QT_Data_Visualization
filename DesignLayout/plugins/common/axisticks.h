@@ -113,14 +113,14 @@ inline Axis nice(double lo, double hi, int maxTicks = 6)
 
 // A number in full for tooltips: "1,550,000", "-74.906", "0.25"
 // (thousands separators, up to 4 decimals, no trailing zeros).
-inline QString fullNumber(double value)
+inline QString fullNumber(double value, int maxDecimals = 4)
 {
     if (!std::isfinite(value))
         return QStringLiteral("–");
     if (value != 0.0 && (std::fabs(value) >= 1e15 || std::fabs(value) < 1e-4))
         return QString::number(value, 'g', 4);
     static const QLocale english(QLocale::English, QLocale::UnitedStates);
-    QString text = english.toString(value, 'f', 4);
+    QString text = english.toString(value, 'f', maxDecimals);
     if (text.contains(QLatin1Char('.'))) {
         while (text.endsWith(QLatin1Char('0')))
             text.chop(1);
@@ -128,6 +128,38 @@ inline QString fullNumber(double value)
             text.chop(1);
     }
     return text == QLatin1String("-0") ? QStringLiteral("0") : text;
+}
+
+// A number in at most 3 significant digits with a unit, for labels on bars:
+// "1.55M", "38K", "2.8K", "950", "0.25", "-12.5K".
+inline QString compact(double value)
+{
+    if (!std::isfinite(value))
+        return QStringLiteral("–");
+    if (value == 0.0)
+        return QStringLiteral("0");
+    struct Unit { double size; const char *suffix; };
+    static const Unit units[] = {{1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"}, {1.0, ""}};
+    const double magnitude = std::fabs(value);
+    for (int u = 0; u < 5; ++u) {
+        if (magnitude < units[u].size && units[u].size != 1.0)
+            continue;
+        const double scaled = magnitude / units[u].size;
+        // 3 significant digits; 999,999 rounds to 1000K, which reads as 1M.
+        const int digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
+        const double rounded = std::round(scaled * std::pow(10.0, digits)) / std::pow(10.0, digits);
+        if (rounded >= 1000.0 && u > 0)
+            return compact((value < 0 ? -1.0 : 1.0) * units[u - 1].size);
+        QString text = QString::number(rounded, 'f', magnitude < 1.0 ? 3 : digits);
+        if (text.contains(QLatin1Char('.'))) {
+            while (text.endsWith(QLatin1Char('0')))
+                text.chop(1);
+            if (text.endsWith(QLatin1Char('.')))
+                text.chop(1);
+        }
+        return (value < 0 ? QStringLiteral("-") : QString()) + text + QString::fromLatin1(units[u].suffix);
+    }
+    return QString::number(value, 'g', 3);
 }
 
 // For QML: { min, max, values, labels }.

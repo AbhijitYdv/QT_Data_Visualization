@@ -130,6 +130,27 @@ private slots:
 
     // ------------------------------------------------------------------ pie
 
+    void pieKeepsEveryGroup()
+    {
+        // 8 cities: every one its own slice (no "Other"), unless maxSlices caps it.
+        const GraphTable t = cities();
+        DatasetTableModel model;
+        model.setSource(t, rowsWhere(t, -1, {}));
+        QObject parent;
+        QObject *b = pm.createBackend("core.viz.pie", &model, &parent);
+        b->setProperty("groupColumn", "city");
+        settle(b);
+        QCOMPARE(b->property("labels").toStringList().size(), 8);
+        QVERIFY(!b->property("hasOther").toBool());
+        QCOMPARE(b->property("total").toDouble(), 8.0);
+
+        b->setProperty("maxSlices", 3);
+        settle(b);
+        QCOMPARE(b->property("labels").toStringList().size(), 4); // 3 + Other
+        QVERIFY(b->property("hasOther").toBool());
+        QCOMPARE(b->property("total").toDouble(), 8.0);
+    }
+
     void pieHover()
     {
         const GraphTable t = cities();
@@ -228,9 +249,17 @@ private slots:
         QObject parent;
         QObject *b = pm.createBackend("core.viz.pie", &model, &parent);
         settle(b);
+        // 10 groups: all kept as slices by default (largest first) ...
+        QCOMPARE(b->property("labels").toStringList().size(), 10);
+        QVERIFY(!b->property("hasOther").toBool());
+        QCOMPARE(b->property("labels").toStringList().first(), QString("g9"));
+        // ... and only a slice cap merges the smallest into "Other".
+        b->setProperty("maxSlices", 7);
+        settle(b);
         QCOMPARE(b->property("labels").toStringList().size(), 8); // 7 + Other
         QVERIFY(b->property("hasOther").toBool());
         QCOMPARE(b->property("labels").toStringList().last(), QString("Other"));
+        QCOMPARE(b->property("total").toDouble(), 55.0);
     }
 
     // ------------------------------------------------------------------ map

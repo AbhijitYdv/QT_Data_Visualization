@@ -153,6 +153,6 @@ QVariantMap HistogramBackend::binInfo(int index) const
     return {{QStringLiteral("title"), count == 1 ? tr("1 row (%1%)").arg(share)
                                                  : tr("%1 rows (%2%)").arg(count).arg(share)},
             {QStringLiteral("lines"), QStringList{tr("%1: %2 to %3").arg(m_yColumn,
-                                                   AxisTicks::fullNumber(m_edges.value(index)),
-                                                   AxisTicks::fullNumber(m_edges.value(index + 1)))}}};
+                                                   AxisTicks::fullNumber(m_edges.value(index), 2),
+                                                   AxisTicks::fullNumber(m_edges.value(index + 1), 2))}}};
 }

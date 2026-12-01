@@ -36,10 +36,25 @@ Item {
                                     "#c9b458", "#6aa86f", "#c4655b"]
     readonly property color otherColor: root.theme.faint2
 
+    // Number for the insights / legend; "" for anything that isn't a number
+    // (e.g. a group index that doesn't exist any more).
     function fmt(v) {
+        if (typeof v !== "number" || !isFinite(v))
+            return ""
         return Number(v.toPrecision(5)).toLocaleString(Qt.locale(), "f",
                                                        Number.isInteger(v) ? 0 : 2)
     }
+
+    // Slice colours: the 7 palette colours, then evenly spread muted hues
+    // (golden-angle steps), so neighbouring slices never repeat a colour.
+    function colorAt(i) {
+        if (i < sliceColors.length)
+            return sliceColors[i]
+        return Qt.hsla((i * 0.381966) % 1.0, 0.38, 0.56, 1.0)
+    }
+
+    // Legend: the largest few groups; the rest are summed in one line.
+    readonly property int legendRows: 7
 
     function reload() {
         clearHover()
@@ -51,7 +66,7 @@ Item {
             const share = b.total > 0 ? Math.round(b.values[i] / b.total * 100) : 0
             const slice = pie.append(qsTr("%1  %2%").arg(b.labels[i]).arg(share), b.values[i])
             const isOther = b.hasOther && i === b.labels.length - 1
-            slice.color = isOther ? root.otherColor : root.sliceColors[i % root.sliceColors.length]
+            slice.color = isOther ? root.otherColor : root.colorAt(i)
             slice.borderColor = root.theme.surface
             slice.borderWidth = 2
             slice.exploded = i === b.highlight
@@ -92,7 +107,7 @@ Item {
         id: chart
         anchors.top: pickers.visible ? pickers.bottom : parent.top
         anchors.left: parent.left
-        anchors.right: parent.right
+        anchors.right: legendColumn.visible ? legendColumn.left : parent.right
         anchors.bottom: insights.visible ? insights.top : parent.bottom
 
         antialiasing: true
@@ -102,10 +117,7 @@ Item {
         margins.bottom: 0
         margins.left: 0
         margins.right: 0
-        legend.alignment: Qt.AlignRight
-        legend.labelColor: root.theme.muted2
-        legend.font.pixelSize: 11
-        legend.visible: pie.count > 0
+        legend.visible: false   // our own legend (legendColumn): top groups + "N more"
 
         PieSeries {
             id: pie
@@ -137,6 +149,61 @@ Item {
             enabled: !root.exporting
             onPointChanged: root.hoverPos = Qt.point(chart.x + point.position.x, chart.y + point.position.y)
             onHoveredChanged: if (!hovered) root.clearHover()
+        }
+    }
+
+    // ---------------- Legend: the largest groups, then "+ N more" ----------------
+    Column {
+        id: legendColumn
+        readonly property var b: root.backend
+        readonly property int n: b ? b.labels.length : 0
+        readonly property int shown: Math.min(n, root.legendRows)
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        anchors.verticalCenter: chart.verticalCenter
+        width: Math.min(220, root.width * 0.38)
+        spacing: 6
+        visible: n > 0
+
+        Repeater {
+            model: legendColumn.shown
+            Row {
+                required property int index
+                spacing: 8
+                width: legendColumn.width
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 1
+                    color: legendColumn.b.hasOther && index === legendColumn.n - 1
+                           ? root.otherColor : root.colorAt(index)
+                }
+                Text {
+                    width: parent.width - 16
+                    text: legendColumn.b.labels[index] + "  " + root.share(legendColumn.b.values[index]) + "%"
+                    color: root.theme.muted2
+                    font.pixelSize: 11
+                    font.bold: index === legendColumn.b.highlight
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        // Everything past the top few, summed (the slices themselves stay separate).
+        Text {
+            readonly property int rest: legendColumn.n - legendColumn.shown
+            readonly property real restValue: {
+                let sum = 0
+                for (let i = legendColumn.shown; i < legendColumn.n; ++i)
+                    sum += legendColumn.b.values[i]
+                return sum
+            }
+            visible: rest > 0
+            leftPadding: 16
+            text: qsTr("+ %1 more  %2%").arg(rest).arg(root.share(restValue))
+            color: root.theme.faint
+            font.pixelSize: 11
         }
     }
 

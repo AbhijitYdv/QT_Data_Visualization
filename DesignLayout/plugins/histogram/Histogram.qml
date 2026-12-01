@@ -80,8 +80,8 @@ Item {
         backgroundColor: "transparent"
         plotAreaColor: "transparent"
         margins.top: 4
-        margins.bottom: 4
-        margins.left: 4
+        margins.bottom: 20   // room for the X axis title
+        margins.left: 22     // room for the Y axis title
         margins.right: 4
 
         // Positions are in chart coordinates (see root.updateHover).
@@ -130,6 +130,30 @@ Item {
             color: root.theme.faint
             font.pixelSize: 13
         }
+    }
+
+    // ---------------- Axis titles: Y on the left (turned), X along the bottom ----------------
+    Text {
+        text: root.backend ? qsTr("Rows") : ""
+        visible: text !== ""
+        color: root.theme.muted
+        font.pixelSize: 11
+        width: Math.min(implicitWidth, chart.plotArea.height)
+        elide: Text.ElideRight
+        rotation: -90
+        x: chart.x + 10 - width / 2
+        y: chart.y + chart.plotArea.y + chart.plotArea.height / 2 - height / 2
+    }
+    Text {
+        text: root.backend ? root.backend.yColumn : ""
+        visible: text !== ""
+        color: root.theme.muted
+        font.pixelSize: 11
+        width: Math.min(implicitWidth, chart.plotArea.width)
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignHCenter
+        x: chart.x + chart.plotArea.x + chart.plotArea.width / 2 - width / 2
+        y: chart.y + chart.height - height - 1
     }
 
     // ---------------- Hover: bin under the cursor -> highlight + tooltip ----------------

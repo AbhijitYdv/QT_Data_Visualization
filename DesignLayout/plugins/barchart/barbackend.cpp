@@ -15,6 +15,12 @@ QString numberLabel(double x)
     return QString::number(x, 'g', 4);
 }
 
+// Under the bars: big numbers short ("23K"), smaller ones (years, counts) as they are.
+QString shortNumberLabel(double x)
+{
+    return std::abs(x) >= 10000.0 ? AxisTicks::compact(x) : numberLabel(x);
+}
+
 QString dateLabel(double msecs)
 {
     // Same as the old QML: Qt.formatDate(new Date(x), "MM-dd") in local time.
@@ -44,11 +50,13 @@ void BarBackend::rebuild()
     m_labels.clear();
     m_values.clear();
     m_ranges.clear();
+    m_displayLabels.clear();
     m_grouped = false;
 
     const QList<QPointF> &pts = points();
     auto addBar = [this](double x, double y) {
         m_labels << (xIsDate() ? dateLabel(x) : numberLabel(x));
+        m_displayLabels << (xIsDate() ? m_labels.last() : shortNumberLabel(x));
         m_values << y;
     };
 
@@ -97,4 +105,13 @@ QVariantMap BarBackend::barInfo(int index) const
     return {{QStringLiteral("title"), QStringLiteral("%1: %2").arg(yColumn(),
                                          AxisTicks::fullNumber(m_values.at(index).toDouble()))},
             {QStringLiteral("lines"), lines}};
+}
+
+QStringList BarBackend::valueLabels() const
+{
+    QStringList out;
+    out.reserve(m_values.size());
+    for (const QVariant &v : m_values)
+        out << AxisTicks::compact(v.toDouble());
+    return out;
 }

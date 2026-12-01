@@ -45,6 +45,9 @@ class XYBackend : public QObject
     Q_PROPERTY(QVariantMap yAxisFromZero READ yAxisFromZero NOTIFY changed)
     // false when there is nothing to draw; "Export PDF" leaves such charts out.
     Q_PROPERTY(bool applicable READ applicable NOTIFY changed)
+    // Axis titles: the X column ("Row #" for row numbers) and the Y column.
+    Q_PROPERTY(QString xTitle READ xName NOTIFY changed)
+    Q_PROPERTY(QString yTitle READ yColumn NOTIFY changed)
 
 public:
     explicit XYBackend(QAbstractItemModel *model, QObject *parent = nullptr);

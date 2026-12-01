@@ -148,6 +148,25 @@ private slots:
         QCOMPARE(info(b, "pointInfo", 2).value("lines").toStringList().value(0), QString("Row #: 3"));
     }
 
+    void displayLabelsShortenBigNumbers()
+    {
+        GraphTable t;
+        t.headers = {"x", "y"};
+        t.types = {int(CellType::Number), int(CellType::Number)};
+        t.rows = {{"2024", "1"}, {"23000", "2"}, {"1550000", "3"}};
+        DatasetTableModel model;
+        model.setSource(t, allRows(t));
+        QObject parent;
+        QObject *b = viz->createBackend(&model, &parent);
+        b->setProperty("xColumn", "x");
+        b->setProperty("yColumn", "y");
+        QMetaObject::invokeMethod(b, "refresh");
+        // Exact categories, short display labels (years stay as they are).
+        QCOMPARE(b->property("labels").toStringList(), (QStringList{"2024", "23000", "1550000"}));
+        QCOMPARE(b->property("displayLabels").toStringList(), (QStringList{"2024", "23K", "1.55M"}));
+        QCOMPARE(b->property("valueLabels").toStringList(), (QStringList{"1", "2", "3"}));
+    }
+
     void hoverGroupedBar()
     {
         DatasetTableModel model;
