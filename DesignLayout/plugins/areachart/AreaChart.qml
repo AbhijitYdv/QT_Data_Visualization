@@ -92,8 +92,14 @@ ChartView {
     }
 
     // ---------------- Axis titles: Y on the left (turned), X along the bottom ----------------
+    // With the axis unit when the numbers are big: "population (millions)".
+    property var xTicks: null
+    property var yTicks: null
+    function withUnit(title, ticks) {
+        return ticks && ticks.unit ? title + " (" + ticks.unit + ")" : title
+    }
     Text {
-        text: chart.backend ? chart.backend.yTitle : ""
+        text: chart.backend ? chart.withUnit(chart.backend.yTitle, chart.yTicks) : ""
         visible: text !== ""
         color: chart.theme.muted
         font.pixelSize: 11
@@ -104,7 +110,7 @@ ChartView {
         y:  chart.plotArea.y + chart.plotArea.height / 2 - height / 2
     }
     Text {
-        text: chart.backend ? chart.backend.xTitle : ""
+        text: chart.backend ? chart.withUnit(chart.backend.xTitle, chart.isDate ? null : chart.xTicks) : ""
         visible: text !== ""
         color: chart.theme.muted
         font.pixelSize: 11
@@ -218,8 +224,10 @@ ChartView {
 
     function reload() {
         clearHover()
-        setTicks(axisX, backend ? backend.xAxis : null)
-        setTicks(axisY, backend ? backend.yAxisFromZero : null)
+        xTicks = backend ? backend.xAxis : null
+        yTicks = backend ? backend.yAxisFromZero : null
+        setTicks(axisX, xTicks)
+        setTicks(axisY, yTicks)
         valueLine.clear()
         dateLine.clear()
         // Read xIsDate from the backend, not `isDate`: this can run before

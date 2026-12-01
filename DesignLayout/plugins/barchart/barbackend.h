@@ -19,12 +19,14 @@ class BarBackend : public XYBackend
     Q_PROPERTY(QStringList labels READ labels NOTIFY changed)
     Q_PROPERTY(QVariantList values READ values NOTIFY changed)
     Q_PROPERTY(bool grouped READ grouped NOTIFY changed)
-    // Each bar's value, short ("1.55M", "38K"), for labels on the bars.
+    // Each bar's value in the Y axis unit ("8.8", "0.023" with the axis titled
+    // "population (millions)"), for labels on the bars.
     Q_PROPERTY(QStringList valueLabels READ valueLabels NOTIFY changed)
-    // Category labels to show under the bars: like `labels`, but numbers of
-    // 10,000 and up are short ("23K", "1.6M"). `labels` stay exact and unique
+    // Category labels to show under the bars, in `xUnit` for big numbers
+    // ("23", "193" with xUnit "thousands"). `labels` stay exact and unique
     // (they are the axis categories).
     Q_PROPERTY(QStringList displayLabels READ displayLabels NOTIFY changed)
+    Q_PROPERTY(QString xUnit READ xUnit NOTIFY changed)
 
 public:
     explicit BarBackend(QAbstractItemModel *model, QObject *parent = nullptr);
@@ -37,6 +39,7 @@ public:
     bool grouped() const { return m_grouped; }
     QStringList valueLabels() const;
     QStringList displayLabels() const { return m_displayLabels; }
+    QString xUnit() const { return m_xUnit; }
     // Hover: { title, lines } for bar `index`. One point: that row; a grouped
     // bar: the average, how many rows, the X range and the min / max.
     Q_INVOKABLE QVariantMap barInfo(int index) const;
@@ -54,6 +57,8 @@ private:
     bool m_grouped = false;
     QVector<QPair<int, int>> m_ranges; // [start, end) into points() per bar
     QStringList m_displayLabels;
+    QString m_xUnit;
+    void finishLabels(); // displayLabels / xUnit, once the bars are built
 };
 
 #endif // BARBACKEND_H

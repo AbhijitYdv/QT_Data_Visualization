@@ -148,7 +148,7 @@ private slots:
         QCOMPARE(info(b, "pointInfo", 2).value("lines").toStringList().value(0), QString("Row #: 3"));
     }
 
-    void displayLabelsShortenBigNumbers()
+    void labelsUseUnits()
     {
         GraphTable t;
         t.headers = {"x", "y"};
@@ -163,8 +163,19 @@ private slots:
         QMetaObject::invokeMethod(b, "refresh");
         // Exact categories, short display labels (years stay as they are).
         QCOMPARE(b->property("labels").toStringList(), (QStringList{"2024", "23000", "1550000"}));
-        QCOMPARE(b->property("displayLabels").toStringList(), (QStringList{"2024", "23K", "1.55M"}));
+        // One unit for all bars, from the largest (1,550,000 -> millions).
+        QCOMPARE(b->property("xUnit").toString(), QString("millions"));
+        QCOMPARE(b->property("displayLabels").toStringList(), (QStringList{"0.00202", "0.023", "1.55"}));
         QCOMPARE(b->property("valueLabels").toStringList(), (QStringList{"1", "2", "3"}));
+
+        // Small numbers (years) keep their exact labels and no unit.
+        t.rows = {{"2023", "1500000"}, {"2024", "2500000"}};
+        model.setSource(t, allRows(t));
+        QMetaObject::invokeMethod(b, "refresh");
+        QCOMPARE(b->property("xUnit").toString(), QString());
+        QCOMPARE(b->property("displayLabels").toStringList(), (QStringList{"2023", "2024"}));
+        // Values in the Y axis unit (0..3 million -> millions).
+        QCOMPARE(b->property("valueLabels").toStringList(), (QStringList{"1.5", "2.5"}));
     }
 
     void hoverGroupedBar()

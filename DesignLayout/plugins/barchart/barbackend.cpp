@@ -15,12 +15,6 @@ QString numberLabel(double x)
     return QString::number(x, 'g', 4);
 }
 
-// Under the bars: big numbers short ("23K"), smaller ones (years, counts) as they are.
-QString shortNumberLabel(double x)
-{
-    return std::abs(x) >= 10000.0 ? AxisTicks::compact(x) : numberLabel(x);
-}
-
 QString dateLabel(double msecs)
 {
     // Same as the old QML: Qt.formatDate(new Date(x), "MM-dd") in local time.
@@ -51,12 +45,12 @@ void BarBackend::rebuild()
     m_values.clear();
     m_ranges.clear();
     m_displayLabels.clear();
+    m_xUnit.clear();
     m_grouped = false;
 
     const QList<QPointF> &pts = points();
     auto addBar = [this](double x, double y) {
         m_labels << (xIsDate() ? dateLabel(x) : numberLabel(x));
-        m_displayLabels << (xIsDate() ? m_labels.last() : shortNumberLabel(x));
         m_values << y;
     };
 
@@ -66,6 +60,7 @@ void BarBackend::rebuild()
             addBar(pts.at(i).x(), pts.at(i).y());
             m_ranges.append({i, i + 1});
         }
+        finishLabels();
         return;
     }
 
@@ -82,6 +77,7 @@ void BarBackend::rebuild()
         addBar(pts.at(start).x(), sum / (end - start));
         m_ranges.append({start, end});
     }
+    finishLabels();
 }
 
 QVariantMap BarBackend::barInfo(int index) const
@@ -109,9 +105,33 @@ QVariantMap BarBackend::barInfo(int index) const
 
 QStringList BarBackend::valueLabels() const
 {
+    // Same unit as the Y axis, so the labels read straight off it.
+    const double unitSize = yAxisFromZero().value(QStringLiteral("unitSize"), 1.0).toDouble();
     QStringList out;
     out.reserve(m_values.size());
     for (const QVariant &v : m_values)
-        out << AxisTicks::compact(v.toDouble());
+        out << AxisTicks::inUnit(v.toDouble(), unitSize);
     return out;
+}
+
+void BarBackend::finishLabels()
+{
+    // Category labels under the bars: dates as they are; numbers in one unit
+    // for all bars (from the largest), small numbers (years, ids) unchanged.
+    if (xIsDate()) {
+        m_displayLabels = m_labels;
+        return;
+    }
+    const QList<QPointF> &pts = points();
+    double largest = 0.0;
+    for (const QPointF &p : pts)
+        largest = std::max(largest, std::abs(p.x()));
+    double size = 1.0;
+    AxisTicks::unitFor(largest, &size, &m_xUnit);
+    if (m_xUnit.isEmpty()) {
+        m_displayLabels = m_labels;
+        return;
+    }
+    for (const QPair<int, int> &range : std::as_const(m_ranges))
+        m_displayLabels << AxisTicks::inUnit(pts.at(range.first).x(), size);
 }

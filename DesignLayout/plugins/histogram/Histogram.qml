@@ -62,7 +62,8 @@ Item {
     }
 
     function reload() {
-        setTicks(axisX, root.backend ? root.backend.xAxis : null)
+        xTicks = root.backend ? root.backend.xAxis : null
+        setTicks(axisX, xTicks)
         if (root.backend)
             root.backend.fillSeries(outline)
         clearHover()
@@ -133,6 +134,8 @@ Item {
     }
 
     // ---------------- Axis titles: Y on the left (turned), X along the bottom ----------------
+    // With the axis unit when the numbers are big: "population (millions)".
+    property var xTicks: null
     Text {
         text: root.backend ? qsTr("Rows") : ""
         visible: text !== ""
@@ -145,7 +148,7 @@ Item {
         y: chart.y + chart.plotArea.y + chart.plotArea.height / 2 - height / 2
     }
     Text {
-        text: root.backend ? root.backend.yColumn : ""
+        text: root.backend ? (root.xTicks && root.xTicks.unit ? root.backend.yColumn + " (" + root.xTicks.unit + ")" : root.backend.yColumn) : ""
         visible: text !== ""
         color: root.theme.muted
         font.pixelSize: 11

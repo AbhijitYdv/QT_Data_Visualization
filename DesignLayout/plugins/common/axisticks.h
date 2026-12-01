@@ -11,8 +11,9 @@
 #include <algorithm>
 #include <cmath>
 
-// Round axis ticks with short labels, for the chart plugins.
-//   0, 2M, 4M ... instead of 9.24305e+06, 7.31123e+06 ...
+// Round axis ticks in a unit, for the chart plugins:
+//   0, 2, 4 ... 10 with the axis titled "population (millions)",
+//   instead of 9.24305e+06, 7.31123e+06 ...
 // QtCharts' ValueAxis can only format labels with printf, so the views draw
 // these on a CategoryAxis (labels placed on the tick values).
 // Header-only: no QObject, unit-tested in common/tests/tst_xyplot.cpp.
@@ -23,8 +24,57 @@ struct Axis
     double min = 0.0;
     double max = 1.0;
     QList<double> values; // tick positions, min..max
-    QStringList labels;   // one per value
+    QStringList labels;   // one per value, in `unit` ("2" for 2,000,000 in millions)
+    QString unit;         // "thousands" / "millions" / "billions" / "trillions", or ""
+    double unitSize = 1.0; // what one label step of 1 means (1e6 for millions)
 };
+
+// The unit for numbers up to `largest`: 10,000+ in thousands, then millions,
+// billions, trillions; smaller numbers have no unit (size 1, "").
+inline void unitFor(double largest, double *size, QString *name)
+{
+    struct Unit { double from; double size; const char *name; };
+    static const Unit units[] = {{1e12, 1e12, "trillions"}, {1e9, 1e9, "billions"},
+                                 {1e6, 1e6, "millions"}, {1e4, 1e3, "thousands"}};
+    for (const Unit &u : units) {
+        if (largest >= u.from) {
+            *size = u.size;
+            *name = QString::fromLatin1(u.name);
+            return;
+        }
+    }
+    *size = 1.0;
+    name->clear();
+}
+
+// A number in a unit with at most 3 significant digits and no suffix, for
+// labels next to an axis titled with that unit: 8,804,000 in millions -> "8.8",
+// 23,000 in millions -> "0.023", 676,000 in thousands -> "676".
+inline QString inUnit(double value, double unitSize)
+{
+    if (!std::isfinite(value))
+        return QStringLiteral("–");
+    const double v = value / (unitSize > 0.0 ? unitSize : 1.0);
+    if (v == 0.0)
+        return QStringLiteral("0");
+    const double magnitude = std::fabs(v);
+    // 3 significant digits, but whole numbers stay whole (676, 2024).
+    const int digits = magnitude >= 100 ? 0 : std::max(0, 2 - int(std::floor(std::log10(magnitude))));
+    QString text = QString::number(v, 'f', std::min(digits, 6));
+    if (text.contains(QLatin1Char('.'))) {
+        while (text.endsWith(QLatin1Char('0')))
+            text.chop(1);
+        if (text.endsWith(QLatin1Char('.')))
+            text.chop(1);
+    }
+    return text == QLatin1String("-0") ? QStringLiteral("0") : text;
+}
+
+// " (millions)" for an axis title, "" when there is no unit.
+inline QString unitSuffix(const QString &unit)
+{
+    return unit.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(unit);
+}
 
 // The smallest "nice" step (1, 2, 2.5 or 5 x 10^k) that is at least `rough`.
 inline double niceStep(double rough)
@@ -97,12 +147,23 @@ inline Axis nice(double lo, double hi, int maxTicks = 6)
     axis.max = std::ceil(hi / step - 1e-9) * step;
 
     const double largest = std::max(std::fabs(axis.min), std::fabs(axis.max));
+    unitFor(largest, &axis.unitSize, &axis.unit);
+    const int decimals = decimalsFor(step / axis.unitSize);
     const int count = int(std::lround((axis.max - axis.min) / step));
     for (int i = 0; i <= count; ++i) {
         double v = axis.min + i * step;
         if (std::fabs(v) < step * 1e-9)
             v = 0.0;
-        const QString label = shortLabel(v, step, largest);
+        // Plain numbers in the axis unit (the unit goes in the axis title).
+        QString label = std::fabs(v) < step * 1e-9
+                            ? QStringLiteral("0")
+                            : QString::number(v / axis.unitSize, 'f', decimals);
+        if (label.contains(QLatin1Char('.'))) {
+            while (label.endsWith(QLatin1Char('0')))
+                label.chop(1);
+            if (label.endsWith(QLatin1Char('.')))
+                label.chop(1);
+        }
         if (!axis.labels.isEmpty() && axis.labels.last() == label)
             continue; // CategoryAxis needs unique labels
         axis.values << v;
@@ -171,7 +232,9 @@ inline QVariantMap toVariant(const Axis &axis)
     return {{QStringLiteral("min"), axis.min},
             {QStringLiteral("max"), axis.max},
             {QStringLiteral("values"), values},
-            {QStringLiteral("labels"), axis.labels}};
+            {QStringLiteral("labels"), axis.labels},
+            {QStringLiteral("unit"), axis.unit},
+            {QStringLiteral("unitSize"), axis.unitSize}};
 }
 
 } // namespace AxisTicks
