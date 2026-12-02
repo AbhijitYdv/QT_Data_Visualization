@@ -68,6 +68,9 @@ public:
     double total() const { return m_total; }
     // Hover: { title: "Northeast", lines: ["Rows: 11 (18%)", ...] } for slice i.
     Q_INVOKABLE QVariantMap sliceInfo(int index) const;
+    // Click to filter: the cell value behind slice i ("" for the "(blank)"
+    // slice), or undefined for the "Other" slice (several groups).
+    Q_INVOKABLE QVariant filterValueAt(int index) const;
     bool applicable() const { return !m_values.isEmpty() && m_total > 0; }
     QString valueName() const { return m_valueName; }
     int rowCount() const { return m_model ? m_model->rowCount() : 0; }

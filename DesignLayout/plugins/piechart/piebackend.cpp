@@ -177,3 +177,13 @@ QVariantMap PieBackend::sliceInfo(int index) const
         lines << tr("The filtered group (%1 = %2)").arg(groupColumn(), m_labels.at(index));
     return {{QStringLiteral("title"), m_labels.at(index)}, {QStringLiteral("lines"), lines}};
 }
+
+QVariant PieBackend::filterValueAt(int index) const
+{
+    if (index < 0 || index >= m_labels.size() || (hasOther() && index == m_labels.size() - 1))
+        return {};
+    const QString label = m_labels.at(index);
+    if (label == QCoreApplication::translate("ChartData", "(blank)"))
+        return QString(QLatin1String("")); // a real empty string, not null
+    return label.trimmed();
+}

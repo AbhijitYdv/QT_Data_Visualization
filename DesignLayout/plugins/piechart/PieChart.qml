@@ -28,6 +28,8 @@ Item {
     }
 
     property QtObject backend
+    // Click a slice: filter the dashboard to it; click it again to clear.
+    signal filterRequested(string column, string value)
     // Set by the dashboard while it captures the chart for an export.
     property bool exporting: false
 
@@ -124,6 +126,19 @@ Item {
             size: 0.85
             holeSize: 0.5
 
+            onClicked: function(slice) {
+                if (root.exporting || !root.backend)
+                    return
+                for (let i = 0; i < pie.count; ++i) {
+                    if (pie.at(i) !== slice)
+                        continue
+                    const v = root.backend.filterValueAt(i)
+                    if (v !== undefined)
+                        root.filterRequested(root.backend.groupColumn, v)
+                    return
+                }
+            }
+
             // Hover: outline the slice and show its numbers.
             onHovered: function(slice, state) {
                 let index = -1
@@ -147,6 +162,7 @@ Item {
         // Positions in chart coordinates (see root.hoverPos).
         HoverHandler {
             enabled: !root.exporting
+            cursorShape: root.hoverIndex >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
             onPointChanged: root.hoverPos = Qt.point(chart.x + point.position.x, chart.y + point.position.y)
             onHoveredChanged: if (!hovered) root.clearHover()
         }
@@ -246,6 +262,16 @@ Item {
                     color: "#8a9399"
                     font.pixelSize: 11
                 }
+            }
+            Text {
+                readonly property bool clickable: root.hoverIndex >= 0 && root.backend !== null
+                                                  && root.backend.filterValueAt(root.hoverIndex) !== undefined
+                visible: clickable
+                text: root.backend && root.hoverIndex === root.backend.highlight
+                      ? qsTr("Click to clear the filter") : qsTr("Click to filter the dashboard")
+                color: "#4f9a86"
+                font.pixelSize: 11
+                font.italic: true
             }
         }
     }

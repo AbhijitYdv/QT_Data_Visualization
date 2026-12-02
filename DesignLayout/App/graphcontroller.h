@@ -80,6 +80,11 @@ public:
     Q_INVOKABLE void removeFromHistory(int row);
     Q_INVOKABLE void clearHistory();
 
+    // Click to filter (a pie slice, a map marker): sets the dashboard filter
+    // to column = value, or clears it when that filter is already on.
+    // Only text columns can filter; anything else is ignored.
+    Q_INVOKABLE void toggleFilter(const QString &column, const QString &value);
+
     bool loading() const { return m_loading; }
     QString fileName() const { return m_table.fileName; }
     int rowCount() const { return static_cast<int>(m_table.rows.size()); }

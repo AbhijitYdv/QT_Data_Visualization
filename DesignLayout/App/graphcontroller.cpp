@@ -396,6 +396,30 @@ void GraphController::setFilterValue(const QString &value)
     applyFilter();
 }
 
+void GraphController::toggleFilter(const QString &column, const QString &value)
+{
+    const int col = static_cast<int>(m_table.headers.indexOf(column));
+    if (col < 0 || m_table.types.value(col) != Text)
+        return;
+    const QString v = value.trimmed(); // the filter compares trimmed cells
+
+    if (col == m_filterCol && v == m_filterValue) {
+        m_filterCol = -1;   // same filter again: clear it
+        refreshFilterValues();
+    } else {
+        m_filterCol = col;
+        m_filterValue = v;
+        refreshFilterValues();
+        // Past the first kMaxFilterValues values the picker list doesn't
+        // have it yet; add it so the sidebar can show it.
+        if (!m_filterValues.contains(v))
+            m_filterValues << v;
+        m_filterValue = v;
+    }
+    emit selectionChanged();
+    applyFilter();
+}
+
 // ---------------------------------------------------------------------------
 
 void GraphController::setStatus(const QString &message)

@@ -178,6 +178,35 @@ private slots:
     }
 
 
+    // Click to filter: the value behind each slice; "" for (blank); none for Other.
+    void pieFilterValueAt()
+    {
+        const GraphTable t = cities();
+        DatasetTableModel model;
+        model.setSource(t, rowsWhere(t, -1, {}));
+        QObject parent;
+        QObject *b = pm.createBackend("core.viz.pie", &model, &parent);
+        b->setProperty("groupColumn", "region");
+        settle(b);
+        const QStringList labels = b->property("labels").toStringList();
+        auto valueAt = [b](int i) {
+            QVariant v;
+            QMetaObject::invokeMethod(b, "filterValueAt", Q_RETURN_ARG(QVariant, v), Q_ARG(int, i));
+            return v;
+        };
+        QCOMPARE(valueAt(labels.indexOf("South")).toString(), QString("South"));
+        const QVariant blank = valueAt(labels.indexOf("(blank)"));
+        QVERIFY(blank.isValid());
+        QCOMPARE(blank.toString(), QString());
+        QVERIFY(!valueAt(99).isValid());
+
+        b->setProperty("maxSlices", 2);
+        settle(b);
+        QVERIFY(b->property("hasOther").toBool());
+        QVERIFY(!valueAt(b->property("labels").toStringList().size() - 1).isValid());
+        QVERIFY(valueAt(0).isValid());
+    }
+
     void pieStartsOnFirstTextColumnAndCounts()
     {
         const GraphTable t = cities();

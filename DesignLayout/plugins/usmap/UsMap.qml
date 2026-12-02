@@ -21,6 +21,9 @@ Item {
     }
 
     property QtObject backend
+    // Click a marker: filter the dashboard to its label (e.g. station.name =
+    // Glassboro); click it again to clear. Needs a Label column.
+    signal filterRequested(string column, string value)
     // Set by the dashboard while it captures the map for an export.
     property bool exporting: false
 
@@ -101,6 +104,14 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 4
+
+        TapHandler {
+            enabled: !root.exporting
+            onTapped: {
+                if (root.backend && root.backend.labelColumn !== "" && map.hoveredValue !== "")
+                    root.filterRequested(root.backend.labelColumn, map.hoveredValue)
+            }
+        }
     }
 
     // Tooltip: the hovered place (its label, how many rows, the first row's
@@ -116,10 +127,13 @@ Item {
             if (!onPlace)
                 return ""
             const summary = root.backend.rowSummary(map.hoveredRow)
+            const hint = root.backend.labelColumn !== "" && map.hoveredValue !== ""
+                         ? "\n" + qsTr("Click to filter by %1 (again to clear)").arg(root.backend.labelColumn)
+                         : ""
             if (map.hoveredCount > 1)
                 return (map.hoveredLabel !== "" ? qsTr("%1 rows here").arg(map.hoveredCount) + "\n" : "")
-                       + qsTr("First row:") + "\n" + summary
-            return summary
+                       + qsTr("First row:") + "\n" + summary + hint
+            return summary + hint
         }
         visible: !root.exporting && title !== ""
         x: Math.min(map.x + map.hoverPosition.x + 14, root.width - width - 4)

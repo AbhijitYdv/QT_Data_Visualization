@@ -10,6 +10,8 @@ import QtQuick
 // too when a backend has them. If the plugin isn't installed, says so instead.
 // Views that declare `exporting` get exporter.capturing, so they can hide
 // their controls (sliders, pickers) while a chart is captured for an export.
+// Views with a filterRequested(column, value) signal (pie, map) set the
+// dashboard filter on click; the same click again clears it.
 Item {
     id: root
     property string pluginId
@@ -54,6 +56,9 @@ Item {
                 item.options = Qt.binding(() => pluginManager.viewOptions[root.pluginId] || ({}))
                 item.optionChanged.connect((key, value) => pluginManager.setViewOption(root.pluginId, key, value))
             }
+            // Click to filter.
+            if ("filterRequested" in item)
+                item.filterRequested.connect((column, value) => graphController.toggleFilter(column, value))
             // Theme first, so the view's first draw already uses the right colours.
             if ("printTheme" in item)
                 item.printTheme = Qt.binding(() => root.printTheme)

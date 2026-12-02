@@ -45,6 +45,19 @@ QString markerLabel(const QStringList &labels, const QVector<int> &members)
     return best;
 }
 
+// The label every member has ("Glassboro"), or "" when they differ or any is blank.
+QString sharedLabel(const QStringList &labels, const QVector<int> &members)
+{
+    QString shared;
+    for (const int i : members) {
+        const QString l = labels.value(i);
+        if (l.isEmpty() || (!shared.isEmpty() && l != shared))
+            return {};
+        shared = l;
+    }
+    return shared;
+}
+
 } // namespace
 
 UsMapView::UsMapView(QQuickItem *parent)
@@ -122,7 +135,8 @@ void UsMapView::updateLayout()
         for (const UsMap::PointGroup &g : groups) {
             const int count = int(g.members.size());
             const double radius = count > 1 ? std::min(16.0, 7.0 + 2.6 * std::log2(double(count))) : r;
-            m_groups.append({g.center, count, markerLabel(m_labels, g.members), g.members.first(), radius});
+            m_groups.append({g.center, count, markerLabel(m_labels, g.members), g.members.first(), radius,
+                             sharedLabel(m_labels, g.members)});
         }
     }
 
@@ -354,6 +368,11 @@ void UsMapView::hoverMoveEvent(QHoverEvent *event)
     m_hoverCount = marker >= 0 ? m_groups.at(marker).count : (point >= 0 ? 1 : 0);
     m_hoverLabel = marker >= 0 ? m_groups.at(marker).label
                                : (point >= 0 ? m_labels.value(point) : QString());
+    m_hoverValue = marker >= 0 ? m_groups.at(marker).value
+                               : (point >= 0 ? m_labels.value(point) : QString());
+#if QT_CONFIG(cursor)
+    setCursor(m_hoverValue.isEmpty() ? Qt::ArrowCursor : Qt::PointingHandCursor);
+#endif
     int state = -1;
     if (point < 0)
         state = UsMap::bundledOutline().stateAt(m_toScreen.inverted().map(pos));
@@ -375,6 +394,10 @@ void UsMapView::hoverLeaveEvent(QHoverEvent *event)
     m_hoverMarker = -1;
     m_hoverCount = 0;
     m_hoverLabel.clear();
+    m_hoverValue.clear();
+#if QT_CONFIG(cursor)
+    unsetCursor();
+#endif
     m_hoverStateIndex = -1;
     m_hoverState.clear();
     emit hoverChanged();
