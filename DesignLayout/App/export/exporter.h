@@ -109,9 +109,6 @@ public:
     // "Dec 1, 2026, 10:59 AM"
     static QString formatDate(const QDateTime &when);
 
-    // For the QML side to report problems it found itself (e.g. no charts shown).
-    Q_INVOKABLE void reportError(const QString &message);
-
     // The time used for names; tests set it so the names are predictable.
     void setClock(const QDateTime &fixed) { m_fixedClock = fixed; }
 

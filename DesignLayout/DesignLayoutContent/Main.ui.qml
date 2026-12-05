@@ -442,26 +442,6 @@ Rectangle {
                         id: dataTable
                     }
                 }
-
-                // Placeholder slot for future plugins
-                Rectangle {
-                    id: addVisualization
-                    Layout.columnSpan: 2
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 200
-                    Layout.preferredHeight: 72
-                    color: "#171b1e"
-                    radius: 4
-                    border.color: "#2a3034"
-
-                    Text {
-                        id: addLabel
-                        anchors.centerIn: parent
-                        text: qsTr("+ Add visualization")
-                        color: "#8a9399"
-                        font.pixelSize: 13
-                    }
-                }
             }
         }
     }

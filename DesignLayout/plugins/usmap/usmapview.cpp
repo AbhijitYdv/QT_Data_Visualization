@@ -328,8 +328,8 @@ int UsMapView::nearestPoint(const QPointF &pos) const
             if (it == m_grid.constEnd())
                 continue;
             for (int i : it.value()) {
-                const QPointF d = m_screen.at(i) - pos;
-                const double dist = d.x() * d.x() + d.y() * d.y();
+                const QPointF off = m_screen.at(i) - pos;
+                const double dist = off.x() * off.x() + off.y() * off.y();
                 if (dist <= bestDist) {
                     bestDist = dist;
                     best = i;
@@ -346,8 +346,8 @@ int UsMapView::markerAt(const QPointF &pos) const
     double bestD2 = 0.0;
     for (int i = 0; i < m_groups.size(); ++i) {
         const Marker &m = m_groups.at(i);
-        const QPointF d = m.pos - pos;
-        const double d2 = d.x() * d.x() + d.y() * d.y();
+        const QPointF off = m.pos - pos;
+        const double d2 = off.x() * off.x() + off.y() * off.y();
         const double reach = m.radius + 4.0; // a little slack around small dots
         if (d2 <= reach * reach && (best < 0 || d2 < bestD2)) {
             best = i;

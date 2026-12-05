@@ -27,42 +27,25 @@ int main(int argc, char *argv[])
     qInfo().noquote() << "Chart plugins loaded:" << pluginManager.count()
                       << "from" << PluginManager::defaultPluginDir();
 
-    // Writes the export files (card PNGs now; zip and PDF next).
+    // Writes the export files: per-chart PNGs (zipped) and the PDF report.
     Exporter exporter;
 
     QQmlApplicationEngine engine;
-
-    engine.rootContext()->setContextProperty(
-        "graphController",
-        &graphController
-        );
-
-    engine.rootContext()->setContextProperty(
-        "exporter",
-        &exporter
-        );
-
-    engine.rootContext()->setContextProperty(
-        "pluginManager",
-        &pluginManager
-        );
+    QQmlContext *context = engine.rootContext();
+    context->setContextProperty("graphController", &graphController);
+    context->setContextProperty("exporter", &exporter);
+    context->setContextProperty("pluginManager", &pluginManager);
 
     const QUrl url(mainQmlFile);
-
     QObject::connect(
-        &engine,
-        &QQmlApplicationEngine::objectCreated,
-        &app,
+        &engine, &QQmlApplicationEngine::objectCreated, &app,
         [url](QObject *obj, const QUrl &objUrl) {
             if (!obj && url == objUrl)
                 QCoreApplication::exit(-1);
         },
-        Qt::QueuedConnection
-        );
+        Qt::QueuedConnection);
 
-    engine.addImportPath(
-        QCoreApplication::applicationDirPath() + "/qml"
-        );
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     engine.addImportPath(":/");
 
     engine.load(url);

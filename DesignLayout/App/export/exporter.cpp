@@ -811,11 +811,6 @@ bool Exporter::writePdf(const QString &pdfPath, const QAbstractItemModel *model,
 
 // ---------------- Status ----------------
 
-void Exporter::reportError(const QString &message)
-{
-    fail(message);
-}
-
 QDateTime Exporter::now() const
 {
     return m_fixedClock.isValid() ? m_fixedClock : QDateTime::currentDateTime();
