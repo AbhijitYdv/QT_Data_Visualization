@@ -29,6 +29,10 @@ class PluginManager : public QObject
     Q_OBJECT
     Q_PROPERTY(QVariantList plugins READ pluginList NOTIFY pluginsChanged)
     Q_PROPERTY(int count READ count NOTIFY pluginsChanged)
+    // View options per plugin id ({ "core.viz.bar": { sortByValue: true, ... } }),
+    // set from a chart's toolbar. Shared by every view of that plugin, so the
+    // dashboard and the export renderer (ExportStage) show the same thing.
+    Q_PROPERTY(QVariantMap viewOptions READ viewOptions NOTIFY viewOptionsChanged)
 
 public:
     explicit PluginManager(QObject *parent = nullptr);
@@ -49,6 +53,8 @@ public:
     Q_INVOKABLE QUrl qmlSource(const QString &id) const;
     Q_INVOKABLE QVariantMap defaultConfig(const QString &id) const;
     Q_INVOKABLE bool has(const QString &id) const { return m_byId.contains(id); }
+    QVariantMap viewOptions() const { return m_viewOptions; }
+    Q_INVOKABLE void setViewOption(const QString &id, const QString &key, const QVariant &value);
 
     // Asks plugin `id` for its backend. `model` must be a QAbstractItemModel
     // (e.g. graphController.tableModel). The backend is owned by `parent`
@@ -61,6 +67,7 @@ public:
     QStringList errors() const { return m_errors; } // "path: reason", for logs/tests
 
 signals:
+    void viewOptionsChanged();
     void pluginLoaded(const PluginMetadata &metadata);
     void pluginFailed(const QString &path, const QString &reason);
     void pluginsChanged();
@@ -71,6 +78,7 @@ private:
 
     QVector<IVisualizationPlugin *> m_visualizations;
     QHash<QString, IVisualizationPlugin *> m_byId;
+    QVariantMap m_viewOptions;
     QSet<QString> m_triedPaths;
     QVector<QPluginLoader *> m_loaders; // keep libraries loaded
     QStringList m_errors;

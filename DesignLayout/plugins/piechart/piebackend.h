@@ -8,7 +8,9 @@
 #include <QVariantList>
 
 // Data behind PieChart.qml: share of rows (or of the Y total) per category
-// of a text column (ChartData::groups: 7 largest + "Other"). Same as the old
+// of a text column: every group gets its own slice (largest first); only past
+// `maxSlices` (500, a safety cap for ID-like columns) do the rest share an
+// "Other" slice. The view's legend lists the top few. Same as the old
 // card:
 //  - starts on the filter column, or else the first text column; a new
 //    dataset goes back to that;
@@ -32,7 +34,10 @@ class PieBackend : public QObject
     Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
     Q_PROPERTY(int highlight READ highlight NOTIFY changed)          // slice index or -1
     Q_PROPERTY(bool hasOther READ hasOther NOTIFY changed)           // last slice is "Other"
+    Q_PROPERTY(int maxSlices READ maxSlices WRITE setMaxSlices NOTIFY changed) // 0 = no limit
     Q_PROPERTY(double total READ total NOTIFY changed)
+    // false when there is nothing to draw; "Export PDF" leaves such charts out.
+    Q_PROPERTY(bool applicable READ applicable NOTIFY changed)
     Q_PROPERTY(QString valueName READ valueName NOTIFY changed)      // "Rows" / "Sum of y"
     Q_PROPERTY(int rowCount READ rowCount NOTIFY changed)            // filtered rows
 
@@ -58,7 +63,15 @@ public:
     QVariantList rows() const { return m_rows; }
     int highlight() const { return m_highlight; }
     bool hasOther() const { return m_hasOther; }
+    int maxSlices() const { return m_maxSlices; }
+    void setMaxSlices(int slices);
     double total() const { return m_total; }
+    // Hover: { title: "Northeast", lines: ["Rows: 11 (18%)", ...] } for slice i.
+    Q_INVOKABLE QVariantMap sliceInfo(int index) const;
+    // Click to filter: the cell value behind slice i ("" for the "(blank)"
+    // slice), or undefined for the "Other" slice (several groups).
+    Q_INVOKABLE QVariant filterValueAt(int index) const;
+    bool applicable() const { return !m_values.isEmpty() && m_total > 0; }
     QString valueName() const { return m_valueName; }
     int rowCount() const { return m_model ? m_model->rowCount() : 0; }
 
@@ -88,6 +101,7 @@ private:
     QVariantList m_rows;
     int m_highlight = -1;
     bool m_hasOther = false;
+    int m_maxSlices = 500;
     double m_total = 0.0;
     QString m_valueName;
 };

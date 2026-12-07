@@ -54,6 +54,26 @@ inline QVector<int> types(const QAbstractItemModel *model)
 }
 
 // Headers of the columns of one type, in order.
+// Up to `maxLines` "column: value" lines for one model row (display text),
+// leaving out `skip` columns and empty cells. Used by the hover tooltips.
+inline QStringList rowLines(const QAbstractItemModel *model, int row,
+                            const QStringList &skip = {}, int maxLines = 4)
+{
+    QStringList lines;
+    if (!model || row < 0 || row >= model->rowCount())
+        return lines;
+    const QStringList names = headers(model);
+    for (int c = 0; c < names.size() && lines.size() < maxLines; ++c) {
+        if (skip.contains(names.at(c)))
+            continue;
+        const QString cell = model->index(row, c).data().toString().trimmed();
+        if (cell.isEmpty())
+            continue;
+        lines << QStringLiteral("%1: %2").arg(names.at(c), cell);
+    }
+    return lines;
+}
+
 inline QStringList columnsOfType(const QAbstractItemModel *model, int type)
 {
     const QStringList names = headers(model);

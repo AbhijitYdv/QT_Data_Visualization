@@ -22,6 +22,7 @@ struct FiveNumber
     double median = 0.0;
     double q3 = 0.0;
     double max = 0.0;
+    double mean = 0.0;
 };
 
 struct ColumnSummary
@@ -30,7 +31,16 @@ struct ColumnSummary
     int count = 0;    // cells with a usable number
     int missing = 0;  // empty cells, or text that isn't a number
     FiveNumber stats;
+    // An identifier rather than a measurement: named like one ("id", "row",
+    // "user_id", ...) or holding 1, 2, 3 ... (or 0, 1, 2 ...) in row order.
+    // A five-number summary of it means nothing, so the PDF leaves it out.
+    bool isId = false;
 };
+
+// The name test used for isId ("id", "ID", "row #", "index", "customer_id" ...).
+bool looksLikeIdName(const QString &name);
+// The value test used for isId: whole numbers counting up by 1 from 0 or 1.
+bool looksLikeRowNumbers(const QVector<double> &valuesInRowOrder);
 
 // NaN and infinite values are ignored.
 FiveNumber fiveNumber(QVector<double> values);

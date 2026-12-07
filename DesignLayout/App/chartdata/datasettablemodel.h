@@ -25,6 +25,8 @@ public:
                                         //          invalid QVariant if it doesn't parse
         SourceRowRole,                  // "sourceRow": row number in the file (stable across sorting)
         ColumnTypeRole,                 // "columnType": headerData only, CellType as int
+        FormattedRole,                  // "formatted": the cell for display; numbers with
+                                        // thousands separators ("8,804,000"), decimals kept
     };
 
     explicit DatasetTableModel(QObject *parent = nullptr);
@@ -46,6 +48,7 @@ public:
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    static QString formatNumberCell(const QString &cell);
     QVariant headerData(int section, Qt::Orientation orientation,
                         int role = Qt::DisplayRole) const override;
     QHash<int, QByteArray> roleNames() const override;

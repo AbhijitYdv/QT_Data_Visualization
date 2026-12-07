@@ -24,6 +24,8 @@ class HistogramBackend : public QObject
     Q_PROPERTY(QVariantList counts READ counts NOTIFY changed)
     Q_PROPERTY(QVariantList edges READ edges NOTIFY changed)    // binCount + 1
     Q_PROPERTY(int maxCount READ maxCount NOTIFY changed)
+    // false when there is nothing to draw; "Export PDF" leaves such charts out.
+    Q_PROPERTY(bool applicable READ applicable NOTIFY changed)
     // Round X ticks with short labels ("2M") for a CategoryAxis, see axisticks.h.
     Q_PROPERTY(QVariantMap xAxis READ xAxis NOTIFY changed)
 
@@ -33,6 +35,7 @@ public:
     QString yColumn() const { return m_yColumn; }
     void setYColumn(const QString &name);
     int bins() const { return m_bins; }
+    bool applicable() const { return !m_counts.isEmpty() && m_maxCount > 0; } // bins drawn, not the bins setting (0 = auto)
     void setBins(int bins);
 
     int autoBins() const { return m_autoBins; }
@@ -42,6 +45,10 @@ public:
     QVariantList edges() const;
     int maxCount() const { return m_maxCount; }
     QVariantMap xAxis() const;
+    // Hover: the bin holding value x (-1 outside), and { title, lines } for a bin:
+    // "6 rows (35%)" / "population: 120 to 135".
+    Q_INVOKABLE int binAt(double x) const;
+    Q_INVOKABLE QVariantMap binInfo(int index) const;
 
     // Bars as one outline for an AreaSeries' upper LineSeries (one repaint).
     Q_INVOKABLE void fillSeries(QObject *series) const;

@@ -12,8 +12,8 @@ Goal: every teammate can clone the repo, build it, and launch the app on their o
 1. Create a free GitHub account (if you don't have one) and ask the repo owner to add you as a collaborator.
 2. Create a free Qt account (the installer requires login): https://login.qt.io
 3. Install the tools for your OS (Section 2 or 3).
-4. Clone the repo and run the smoke test (Sections 4 and 5).
-5. Tick off the checklist (Section 8) and post a screenshot of the running smoke test in the team channel.
+4. Clone the repo, run the smoke test, then build the app (Sections 4 and 5).
+5. Tick off the checklist (Section 8) and post a screenshot of the running app in the team channel.
 
 ---
 
@@ -88,77 +88,42 @@ git clone https://github.com/USERNAME/REPO.git
 cd REPO
 ```
 
-Folder layout (expected):
-
-```
-/core         app shell, plugin loader, layout manager
-/interfaces   shared plugin interfaces (IDataParser, IVisualizationPlugin)
-/plugins      one folder per plugin
-/data         sample datasets
-/docs         documentation (this file lives here)
-```
+The folder layout is described in the [README](../README.md#project-layout).
 
 ---
 
-## 5. Build and run the smoke test
+## 5. Check Qt works, then build the app
 
-The smoke test is a minimal Qt window used only to prove your environment works. It is not the dashboard.
+### 5.1 Smoke test (right after installing Qt)
 
-### 5.1 Using Qt Creator (recommended for everyone)
+`smoke-test/` is a minimal Qt window that only proves your Qt install and compiler work. It is not the dashboard.
 
-1. Open Qt Creator → **File → Open File or Project** → select the top-level `CMakeLists.txt`.
-2. When asked to configure, select the **Desktop** kit for your platform:
+1. Open Qt Creator → **File → Open File or Project** → select `smoke-test/CMakeLists.txt`.
+2. When asked to configure, select the **Desktop** kit for your platform (Qt 6.8 or newer):
    - macOS: "Desktop Qt 6.9.x clang 64-bit"
    - Windows: "Desktop Qt 6.9.x MSVC2022 64-bit"
-3. Click **Configure Project**.
-4. Press the green **Run** button (Ctrl/Cmd + R).
-5. A window titled "Hello Qt" should appear.
+3. Click **Configure Project**, then press the green **Run** button (Ctrl/Cmd + R).
+4. A window titled "Hello Qt" should appear.
 
-### 5.2 Using the command line (optional)
+### 5.2 Build and run the app
+
+1. In Qt Creator, open the **top-level** `CMakeLists.txt` with the same kit.
+2. Press **Run**. The DataScope dashboard should open. Import a file from `samples/` to check it works.
+
+### 5.3 Using the command line (optional)
 
 macOS or Windows (from a Qt/MSVC developer prompt on Windows):
 
 ```bash
+cmake -S smoke-test -B build-smoke -G Ninja -DCMAKE_PREFIX_PATH=/path/to/Qt/6.9.x/<kit>
+cmake --build build-smoke             # then run HelloQt
+
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=/path/to/Qt/6.9.x/<kit>
 cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
-Run the produced executable from the `build` folder.
-
-### 5.3 Reference smoke-test files (if the repo doesn't have them yet)
-
-`CMakeLists.txt`:
-
-```cmake
-cmake_minimum_required(VERSION 3.21)
-project(HelloQt LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_AUTOMOC ON)
-
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
-
-qt_add_executable(HelloQt main.cpp)
-target_link_libraries(HelloQt PRIVATE Qt6::Widgets)
-```
-
-`main.cpp`:
-
-```cpp
-#include <QApplication>
-#include <QLabel>
-
-int main(int argc, char *argv[])
-{
-    QApplication app(argc, argv);
-    QLabel label("Hello Qt - environment works");
-    label.resize(320, 120);
-    label.setWindowTitle("Hello Qt");
-    label.show();
-    return app.exec();
-}
-```
+Run `DesignLayoutApp` from the `build` folder.
 
 ---
 
@@ -213,6 +178,7 @@ Code habits for cross-platform safety:
 - [ ] Qt 6.9 installed with Qt Creator, CMake, Ninja, and Qt Charts
 - [ ] Repo cloned
 - [ ] Smoke test builds and the "Hello Qt" window appears
+- [ ] The app builds, the dashboard opens and a file from `samples/` imports
 - [ ] Screenshot of the running window posted to the team channel
 - [ ] Read Sections 6 and 7
 

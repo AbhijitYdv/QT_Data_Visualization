@@ -60,23 +60,24 @@ private slots:
         QTest::addColumn<double>("min");
         QTest::addColumn<double>("max");
         QTest::addColumn<QStringList>("labels");
+        QTest::addColumn<QString>("unit");
         // The us-cities export: populations 23,000 .. 9,243,050 from zero.
         QTest::newRow("millions") << 0.0 << 9243050.0 << 0.0 << 10e6
-                                  << QStringList{"0", "2M", "4M", "6M", "8M", "10M"};
+                                  << QStringList{"0", "2", "4", "6", "8", "10"} << "millions";
         QTest::newRow("thousands") << 0.0 << 230000.0 << 0.0 << 250000.0
-                                   << QStringList{"0", "50K", "100K", "150K", "200K", "250K"};
+                                   << QStringList{"0", "50", "100", "150", "200", "250"} << "thousands";
         QTest::newRow("small decimals") << 0.0 << 1.0 << 0.0 << 1.0
-                                        << QStringList{"0", "0.2", "0.4", "0.6", "0.8", "1"};
+                                        << QStringList{"0", "0.2", "0.4", "0.6", "0.8", "1"} << "";
         QTest::newRow("quarter steps") << 0.0 << 2.4 << 0.0 << 2.5
-                                       << QStringList{"0", "0.5", "1", "1.5", "2", "2.5"};
+                                       << QStringList{"0", "0.5", "1", "1.5", "2", "2.5"} << "";
         QTest::newRow("negative") << -40.0 << 35.0 << -40.0 << 40.0
-                                  << QStringList{"-40", "-20", "0", "20", "40"};
+                                  << QStringList{"-40", "-20", "0", "20", "40"} << "";
         QTest::newRow("plain hundreds") << 120.0 << 980.0 << 0.0 << 1000.0
-                                        << QStringList{"0", "200", "400", "600", "800", "1000"};
+                                        << QStringList{"0", "200", "400", "600", "800", "1000"} << "";
         QTest::newRow("billions") << 0.0 << 4.2e9 << 0.0 << 5e9
-                                  << QStringList{"0", "1B", "2B", "3B", "4B", "5B"};
+                                  << QStringList{"0", "1", "2", "3", "4", "5"} << "billions";
         QTest::newRow("1.5M steps") << 0.0 << 2.5e6 << 0.0 << 2.5e6
-                                    << QStringList{"0", "0.5M", "1M", "1.5M", "2M", "2.5M"};
+                                    << QStringList{"0", "0.5", "1", "1.5", "2", "2.5"} << "millions";
     }
     void niceTicks()
     {
@@ -85,7 +86,9 @@ private slots:
         QFETCH(double, min);
         QFETCH(double, max);
         QFETCH(QStringList, labels);
+        QFETCH(QString, unit);
         const AxisTicks::Axis a = AxisTicks::nice(lo, hi);
+        QCOMPARE(a.unit, unit);
         QCOMPARE(a.min, min);
         QCOMPARE(a.max, max);
         QCOMPARE(a.labels, labels);
@@ -94,6 +97,67 @@ private slots:
         QCOMPARE(a.values.first(), a.min);
         QCOMPARE(a.values.last(), a.max);
         QVERIFY(a.min <= lo && a.max >= hi);
+    }
+
+    void inUnit_data()
+    {
+        QTest::addColumn<double>("value");
+        QTest::addColumn<double>("unitSize");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("8.8M in millions") << 8804000.0 << 1e6 << "8.8";
+        QTest::newRow("1.6M in millions") << 1608000.0 << 1e6 << "1.61";
+        QTest::newRow("676K in millions") << 676000.0 << 1e6 << "0.676";
+        QTest::newRow("23K in millions") << 23000.0 << 1e6 << "0.023";
+        QTest::newRow("676K in thousands") << 676000.0 << 1e3 << "676";
+        QTest::newRow("whole stays whole") << 2024.0 << 1.0 << "2024";
+        QTest::newRow("small") << 0.25 << 1.0 << "0.25";
+        QTest::newRow("negative") << -1250000.0 << 1e6 << "-1.25";
+        QTest::newRow("zero") << 0.0 << 1e6 << "0";
+    }
+    void inUnit()
+    {
+        QFETCH(double, value);
+        QFETCH(double, unitSize);
+        QFETCH(QString, text);
+        QCOMPARE(AxisTicks::inUnit(value, unitSize), text);
+    }
+
+    void units()
+    {
+        double size = 0;
+        QString name;
+        AxisTicks::unitFor(9999, &size, &name);
+        QCOMPARE(name, QString());
+        AxisTicks::unitFor(10000, &size, &name);
+        QCOMPARE(name, QString("thousands"));
+        QCOMPARE(size, 1e3);
+        AxisTicks::unitFor(9.2e6, &size, &name);
+        QCOMPARE(name, QString("millions"));
+        QCOMPARE(AxisTicks::unitSuffix("millions"), QString(" (millions)"));
+        QCOMPARE(AxisTicks::unitSuffix(""), QString());
+    }
+
+    void compactNumbers_data()
+    {
+        QTest::addColumn<double>("value");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("1.55M") << 1550000.0 << "1.55M";
+        QTest::newRow("38K") << 38000.0 << "38K";
+        QTest::newRow("2.8K") << 2800.0 << "2.8K";
+        QTest::newRow("123K") << 123456.0 << "123K";
+        QTest::newRow("rounds up a unit") << 999999.0 << "1M";
+        QTest::newRow("950") << 950.0 << "950";
+        QTest::newRow("12.5") << 12.5 << "12.5";
+        QTest::newRow("0.25") << 0.25 << "0.25";
+        QTest::newRow("negative") << -12500.0 << "-12.5K";
+        QTest::newRow("zero") << 0.0 << "0";
+        QTest::newRow("billions") << 4.2e9 << "4.2B";
+    }
+    void compactNumbers()
+    {
+        QFETCH(double, value);
+        QFETCH(QString, text);
+        QCOMPARE(AxisTicks::compact(value), text);
     }
 
     void niceTicksSingleValueAndBadInput()
@@ -126,7 +190,9 @@ private slots:
         QCOMPARE(y.value("min").toDouble(), 0.0); // ... the axis doesn't
         QVERIFY(y.value("max").toDouble() >= 9243050.0);
         QCOMPARE(y.value("labels").toStringList().first(), QString("0"));
-        QCOMPARE(y.value("labels").toStringList().last(), QString("10M"));
+        QCOMPARE(y.value("labels").toStringList().last(), QString("10"));
+        QCOMPARE(y.value("unit").toString(), QString("millions"));
+        QCOMPARE(y.value("unitSize").toDouble(), 1e6);
         QCOMPARE(b.yAxisFromZero().value("min").toDouble(), 0.0);
     }
 

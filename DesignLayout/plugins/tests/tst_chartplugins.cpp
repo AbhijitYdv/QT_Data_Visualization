@@ -100,7 +100,112 @@ private slots:
         QCOMPARE(b->property("bins").toInt(), 0);
     }
 
+    void histogramHover()
+    {
+        const GraphTable t = cities();
+        DatasetTableModel model;
+        model.setSource(t, rowsWhere(t, -1, {}));
+        QObject parent;
+        QObject *b = pm.createBackend("core.viz.histogram", &model, &parent);
+        b->setProperty("yColumn", "pop");
+        settle(b);
+        const QVariantList edges = b->property("edges").toList();
+        auto binAt = [&](double x) {
+            int i = -2;
+            QMetaObject::invokeMethod(b, "binAt", Q_RETURN_ARG(int, i), Q_ARG(double, x));
+            return i;
+        };
+        QCOMPARE(binAt(edges.first().toDouble()), 0);
+        QCOMPARE(binAt(edges.last().toDouble()), edges.size() - 2);
+        QCOMPARE(binAt(edges.first().toDouble() - 1), -1);
+        QVariantMap info;
+        QMetaObject::invokeMethod(b, "binInfo", Q_RETURN_ARG(QVariantMap, info), Q_ARG(int, 0));
+        const int first = b->property("counts").toList().first().toInt();
+        QCOMPARE(info.value("title").toString(),
+                 first == 1 ? QString("1 row (14%)")
+                            : QString("%1 rows (%2%)").arg(first).arg(qRound(100.0 * first / 7)));
+        // Full numbers, not "1e+03" style: the first bin starts at the smallest pop (10).
+        QCOMPARE(info.value("lines").toStringList().first().section(" to ", 0, 0), QString("pop: 10"));
+    }
+
     // ------------------------------------------------------------------ pie
+
+    void pieKeepsEveryGroup()
+    {
+        // 8 cities: every one its own slice (no "Other"), unless maxSlices caps it.
+        const GraphTable t = cities();
+        DatasetTableModel model;
+        model.setSource(t, rowsWhere(t, -1, {}));
+        QObject parent;
+        QObject *b = pm.createBackend("core.viz.pie", &model, &parent);
+        b->setProperty("groupColumn", "city");
+        settle(b);
+        QCOMPARE(b->property("labels").toStringList().size(), 8);
+        QVERIFY(!b->property("hasOther").toBool());
+        QCOMPARE(b->property("total").toDouble(), 8.0);
+
+        b->setProperty("maxSlices", 3);
+        settle(b);
+        QCOMPARE(b->property("labels").toStringList().size(), 4); // 3 + Other
+        QVERIFY(b->property("hasOther").toBool());
+        QCOMPARE(b->property("total").toDouble(), 8.0);
+    }
+
+    void pieHover()
+    {
+        const GraphTable t = cities();
+        DatasetTableModel model;
+        model.setSource(t, rowsWhere(t, 1, "Northeast"));
+        DatasetTableModel all;
+        all.setSource(t, rowsWhere(t, -1, {}));
+        QObject parent;
+        QObject *b = pm.createBackend("core.viz.pie", &model, &parent);
+        b->setProperty("allRowsModel", QVariant::fromValue<QObject *>(&all));
+        b->setProperty("groupColumn", "region");
+        b->setProperty("filterColumn", "region");
+        b->setProperty("filterValue", "Northeast");
+        settle(b);
+        // South 3, Northeast 2, West 2, (blank) 1 of 8 rows; Northeast is the filtered one.
+        const int ne = b->property("labels").toStringList().indexOf("Northeast");
+        QVERIFY(ne >= 0);
+        QVariantMap info;
+        QMetaObject::invokeMethod(b, "sliceInfo", Q_RETURN_ARG(QVariantMap, info), Q_ARG(int, ne));
+        QCOMPARE(info.value("title").toString(), QString("Northeast"));
+        QCOMPARE(info.value("lines").toStringList(),
+                 (QStringList{"Rows: 2 (25%)", "The filtered group (region = Northeast)"}));
+        QMetaObject::invokeMethod(b, "sliceInfo", Q_RETURN_ARG(QVariantMap, info), Q_ARG(int, 99));
+        QVERIFY(info.isEmpty());
+    }
+
+
+    // Click to filter: the value behind each slice; "" for (blank); none for Other.
+    void pieFilterValueAt()
+    {
+        const GraphTable t = cities();
+        DatasetTableModel model;
+        model.setSource(t, rowsWhere(t, -1, {}));
+        QObject parent;
+        QObject *b = pm.createBackend("core.viz.pie", &model, &parent);
+        b->setProperty("groupColumn", "region");
+        settle(b);
+        const QStringList labels = b->property("labels").toStringList();
+        auto valueAt = [b](int i) {
+            QVariant v;
+            QMetaObject::invokeMethod(b, "filterValueAt", Q_RETURN_ARG(QVariant, v), Q_ARG(int, i));
+            return v;
+        };
+        QCOMPARE(valueAt(labels.indexOf("South")).toString(), QString("South"));
+        const QVariant blank = valueAt(labels.indexOf("(blank)"));
+        QVERIFY(blank.isValid());
+        QCOMPARE(blank.toString(), QString());
+        QVERIFY(!valueAt(99).isValid());
+
+        b->setProperty("maxSlices", 2);
+        settle(b);
+        QVERIFY(b->property("hasOther").toBool());
+        QVERIFY(!valueAt(b->property("labels").toStringList().size() - 1).isValid());
+        QVERIFY(valueAt(0).isValid());
+    }
 
     void pieStartsOnFirstTextColumnAndCounts()
     {
@@ -173,9 +278,17 @@ private slots:
         QObject parent;
         QObject *b = pm.createBackend("core.viz.pie", &model, &parent);
         settle(b);
+        // 10 groups: all kept as slices by default (largest first) ...
+        QCOMPARE(b->property("labels").toStringList().size(), 10);
+        QVERIFY(!b->property("hasOther").toBool());
+        QCOMPARE(b->property("labels").toStringList().first(), QString("g9"));
+        // ... and only a slice cap merges the smallest into "Other".
+        b->setProperty("maxSlices", 7);
+        settle(b);
         QCOMPARE(b->property("labels").toStringList().size(), 8); // 7 + Other
         QVERIFY(b->property("hasOther").toBool());
         QCOMPARE(b->property("labels").toStringList().last(), QString("Other"));
+        QCOMPARE(b->property("total").toDouble(), 55.0);
     }
 
     // ------------------------------------------------------------------ map

@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QSettings>
 #include <QSet>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -71,6 +72,9 @@ bool GraphController::loadFile(const QUrl &fileUrl)
         DatasetSelection saved;
         if (const auto *entry = m_history->entryById(m_currentEntryId))
             saved = entry->selection;
+        if (saved.yColumn.isEmpty() && m_hasPendingRestore)
+            saved = m_pendingRestore;   // the last session's choices
+        m_hasPendingRestore = false;
         const bool hasSaved = !saved.yColumn.isEmpty();
         applyTable(table, hasSaved ? &saved : nullptr);
     });
@@ -235,6 +239,46 @@ void GraphController::rememberSelection()
         return;
     m_history->setSelection(m_currentEntryId,
                             {xColumnName(), yColumnName(), filterColumnName(), m_filterValue});
+    saveSession();
+}
+
+namespace {
+const QString kSessionGroup = QStringLiteral("lastSession");
+}
+
+void GraphController::saveSession() const
+{
+    if (!m_rememberSession || m_table.filePath.isEmpty())
+        return;
+    QSettings s;
+    s.beginGroup(kSessionGroup);
+    s.setValue("file", m_table.filePath);
+    s.setValue("x", xColumnName());
+    s.setValue("y", yColumnName());
+    s.setValue("filterColumn", filterColumnName());
+    s.setValue("filterValue", m_filterValue);
+    s.endGroup();
+}
+
+bool GraphController::reopenLastSession()
+{
+    if (!m_rememberSession)
+        return false;
+    QSettings s;
+    s.beginGroup(kSessionGroup);
+    const QString file = s.value("file").toString();
+    DatasetSelection sel{s.value("x").toString(), s.value("y").toString(),
+                         s.value("filterColumn").toString(), s.value("filterValue").toString()};
+    s.endGroup();
+    if (file.isEmpty() || !QFileInfo::exists(file))
+        return false;   // moved or deleted: start empty, no error message
+    m_pendingRestore = sel;
+    m_hasPendingRestore = true;
+    if (!loadFile(QUrl::fromLocalFile(file))) {
+        m_hasPendingRestore = false;
+        return false;
+    }
+    return true;
 }
 
 void GraphController::refreshFilterValues()
@@ -392,6 +436,30 @@ void GraphController::setFilterValue(const QString &value)
     if (value == m_filterValue)
         return;
     m_filterValue = value;
+    emit selectionChanged();
+    applyFilter();
+}
+
+void GraphController::toggleFilter(const QString &column, const QString &value)
+{
+    const int col = static_cast<int>(m_table.headers.indexOf(column));
+    if (col < 0 || m_table.types.value(col) != Text)
+        return;
+    const QString v = value.trimmed(); // the filter compares trimmed cells
+
+    if (col == m_filterCol && v == m_filterValue) {
+        m_filterCol = -1;   // same filter again: clear it
+        refreshFilterValues();
+    } else {
+        m_filterCol = col;
+        m_filterValue = v;
+        refreshFilterValues();
+        // Past the first kMaxFilterValues values the picker list doesn't
+        // have it yet; add it so the sidebar can show it.
+        if (!m_filterValues.contains(v))
+            m_filterValues << v;
+        m_filterValue = v;
+    }
     emit selectionChanged();
     applyFilter();
 }

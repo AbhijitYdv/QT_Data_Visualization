@@ -47,5 +47,5 @@ jobs:
         run: cmake --build build
 
       - name: Test
-        # Passes while no tests exist; starts enforcing once add_test()/qt_add_test() is used.
+        # Runs every test suite (parsers, chart data, map, plugins, export).
         run: ctest --test-dir build --output-on-failure --no-tests=ignore

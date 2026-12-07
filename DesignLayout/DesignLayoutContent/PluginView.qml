@@ -10,12 +10,17 @@ import QtQuick
 // too when a backend has them. If the plugin isn't installed, says so instead.
 // Views that declare `exporting` get exporter.capturing, so they can hide
 // their controls (sliders, pickers) while a chart is captured for an export.
+// Views with a filterRequested(column, value) signal (pie, map) set the
+// dashboard filter on click; the same click again clears it.
 Item {
     id: root
     property string pluginId
     property QtObject backend: null
     // True once the plugin's view is loaded and has its backend (used by ExportStage).
     readonly property bool ready: loader.status === Loader.Ready && backend !== null
+    // Light colours for PDF exports (ExportStage sets it; views that declare
+    // `printTheme` follow it).
+    property bool printTheme: false
 
     // Reading `count` makes this re-check whenever plugins are (re)loaded.
     readonly property bool available: pluginManager.count >= 0 && pluginManager.has(pluginId)
@@ -44,6 +49,19 @@ Item {
                 if ("filterValue" in b)
                     b.filterValue = Qt.binding(() => graphController.filterValue)
             }
+            // View options (log scale, sort, reference lines...) live in
+            // pluginManager per plugin id; the view reads `options` and asks
+            // for changes with its optionChanged(key, value) signal.
+            if ("options" in item) {
+                item.options = Qt.binding(() => pluginManager.viewOptions[root.pluginId] || ({}))
+                item.optionChanged.connect((key, value) => pluginManager.setViewOption(root.pluginId, key, value))
+            }
+            // Click to filter.
+            if ("filterRequested" in item)
+                item.filterRequested.connect((column, value) => graphController.toggleFilter(column, value))
+            // Theme first, so the view's first draw already uses the right colours.
+            if ("printTheme" in item)
+                item.printTheme = Qt.binding(() => root.printTheme)
             root.backend = b
             item.backend = b
             if ("exporting" in item)

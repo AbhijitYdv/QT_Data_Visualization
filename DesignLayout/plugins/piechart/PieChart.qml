@@ -13,21 +13,53 @@ Item {
     id: root
     anchors.fill: parent
 
+    // Light colours while the chart is captured for a PDF (set by PluginView).
+    property bool printTheme: false
+    readonly property QtObject theme: QtObject {
+        readonly property color border: root.printTheme ? "#c5ccd1" : "#3a4348"
+        readonly property color faint: root.printTheme ? "#8a9399" : "#5a6369"
+        readonly property color faint2: root.printTheme ? "#aab2b8" : "#4a5358"
+        readonly property color hover: root.printTheme ? "#eef1f3" : "#22292d"
+        readonly property color muted2: root.printTheme ? "#4a5358" : "#aab2b8"
+        readonly property color panel: root.printTheme ? "#ffffff" : "#151a1d"
+        readonly property color surface: root.printTheme ? "#ffffff" : "#1b2023"
+        readonly property color text: root.printTheme ? "#1b2023" : "#e6e8ea"
+        readonly property color text2: root.printTheme ? "#2a3034" : "#c9ced2"
+    }
+
     property QtObject backend
+    // Click a slice: filter the dashboard to it; click it again to clear.
+    signal filterRequested(string column, string value)
     // Set by the dashboard while it captures the chart for an export.
     property bool exporting: false
 
     // Not called `palette`: that name is taken by Item (Qt 6.12 warns).
     readonly property var sliceColors: ["#4f9a86", "#c0874f", "#5b8cc4", "#b46aa8",
                                     "#c9b458", "#6aa86f", "#c4655b"]
-    readonly property color otherColor: "#4a5358"
+    readonly property color otherColor: root.theme.faint2
 
+    // Number for the insights / legend; "" for anything that isn't a number
+    // (e.g. a group index that doesn't exist any more).
     function fmt(v) {
+        if (typeof v !== "number" || !isFinite(v))
+            return ""
         return Number(v.toPrecision(5)).toLocaleString(Qt.locale(), "f",
                                                        Number.isInteger(v) ? 0 : 2)
     }
 
+    // Slice colours: the 7 palette colours, then evenly spread muted hues
+    // (golden-angle steps), so neighbouring slices never repeat a colour.
+    function colorAt(i) {
+        if (i < sliceColors.length)
+            return sliceColors[i]
+        return Qt.hsla((i * 0.381966) % 1.0, 0.38, 0.56, 1.0)
+    }
+
+    // Legend: the largest few groups; the rest are summed in one line.
+    readonly property int legendRows: 7
+
     function reload() {
+        clearHover()
         pie.clear()
         const b = root.backend
         if (!b)
@@ -36,8 +68,8 @@ Item {
             const share = b.total > 0 ? Math.round(b.values[i] / b.total * 100) : 0
             const slice = pie.append(qsTr("%1  %2%").arg(b.labels[i]).arg(share), b.values[i])
             const isOther = b.hasOther && i === b.labels.length - 1
-            slice.color = isOther ? root.otherColor : root.sliceColors[i % root.sliceColors.length]
-            slice.borderColor = "#1b2023"
+            slice.color = isOther ? root.otherColor : root.colorAt(i)
+            slice.borderColor = root.theme.surface
             slice.borderWidth = 2
             slice.exploded = i === b.highlight
             slice.explodeDistanceFactor = 0.12
@@ -77,7 +109,7 @@ Item {
         id: chart
         anchors.top: pickers.visible ? pickers.bottom : parent.top
         anchors.left: parent.left
-        anchors.right: parent.right
+        anchors.right: legendColumn.visible ? legendColumn.left : parent.right
         anchors.bottom: insights.visible ? insights.top : parent.bottom
 
         antialiasing: true
@@ -87,15 +119,160 @@ Item {
         margins.bottom: 0
         margins.left: 0
         margins.right: 0
-        legend.alignment: Qt.AlignRight
-        legend.labelColor: "#aab2b8"
-        legend.font.pixelSize: 11
-        legend.visible: pie.count > 0
+        legend.visible: false   // our own legend (legendColumn): top groups + "N more"
 
         PieSeries {
             id: pie
             size: 0.85
             holeSize: 0.5
+
+            onClicked: function(slice) {
+                if (root.exporting || !root.backend)
+                    return
+                for (let i = 0; i < pie.count; ++i) {
+                    if (pie.at(i) !== slice)
+                        continue
+                    const v = root.backend.filterValueAt(i)
+                    if (v !== undefined)
+                        root.filterRequested(root.backend.groupColumn, v)
+                    return
+                }
+            }
+
+            // Hover: outline the slice and show its numbers.
+            onHovered: function(slice, state) {
+                let index = -1
+                for (let i = 0; i < pie.count; ++i)
+                    if (pie.at(i) === slice)
+                        index = i
+                if (state && !root.exporting && root.backend && index >= 0) {
+                    root.hoverIndex = index
+                    root.hoverInfo = root.backend.sliceInfo(index)
+                    slice.borderColor = root.theme.text
+                    slice.borderWidth = 3
+                } else {
+                    slice.borderColor = root.theme.surface
+                    slice.borderWidth = 2
+                    if (index === root.hoverIndex)
+                        root.clearHover()
+                }
+            }
+        }
+
+        // Positions in chart coordinates (see root.hoverPos).
+        HoverHandler {
+            enabled: !root.exporting
+            cursorShape: root.hoverIndex >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onPointChanged: root.hoverPos = Qt.point(chart.x + point.position.x, chart.y + point.position.y)
+            onHoveredChanged: if (!hovered) root.clearHover()
+        }
+    }
+
+    // ---------------- Legend: the largest groups, then "+ N more" ----------------
+    Column {
+        id: legendColumn
+        readonly property var b: root.backend
+        readonly property int n: b ? b.labels.length : 0
+        readonly property int shown: Math.min(n, root.legendRows)
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        anchors.verticalCenter: chart.verticalCenter
+        width: Math.min(220, root.width * 0.38)
+        spacing: 6
+        visible: n > 0
+
+        Repeater {
+            model: legendColumn.shown
+            Row {
+                required property int index
+                spacing: 8
+                width: legendColumn.width
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 1
+                    color: legendColumn.b.hasOther && index === legendColumn.n - 1
+                           ? root.otherColor : root.colorAt(index)
+                }
+                Text {
+                    width: parent.width - 16
+                    text: legendColumn.b.labels[index] + "  " + root.share(legendColumn.b.values[index]) + "%"
+                    color: root.theme.muted2
+                    font.pixelSize: 11
+                    font.bold: index === legendColumn.b.highlight
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        // Everything past the top few, summed (the slices themselves stay separate).
+        Text {
+            readonly property int rest: legendColumn.n - legendColumn.shown
+            readonly property real restValue: {
+                let sum = 0
+                for (let i = legendColumn.shown; i < legendColumn.n; ++i)
+                    sum += legendColumn.b.values[i]
+                return sum
+            }
+            visible: rest > 0
+            leftPadding: 16
+            text: qsTr("+ %1 more  %2%").arg(rest).arg(root.share(restValue))
+            color: root.theme.faint
+            font.pixelSize: 11
+        }
+    }
+
+    // ---------------- Hover ----------------
+    property int hoverIndex: -1
+    property var hoverInfo: ({})
+    property point hoverPos: Qt.point(0, 0)
+    function clearHover() {
+        hoverIndex = -1
+        hoverInfo = ({})
+    }
+    onExportingChanged: clearHover()
+
+    Rectangle {
+        visible: root.hoverIndex >= 0 && !root.exporting
+        z: 20
+        x: Math.max(4, Math.min(root.hoverPos.x + 14, root.width - width - 4))
+        y: Math.max(4, Math.min(root.hoverPos.y + 14, root.height - height - 4))
+        width: tipColumn.implicitWidth + 18
+        height: tipColumn.implicitHeight + 12
+        radius: 4
+        color: "#22292d"
+        border.color: "#2f383d"
+
+        Column {
+            id: tipColumn
+            anchors.centerIn: parent
+            spacing: 3
+            Text {
+                text: root.hoverInfo.title || ""
+                color: "#e6e8ea"
+                font.pixelSize: 12
+                font.bold: true
+            }
+            Repeater {
+                model: root.hoverInfo.lines || []
+                Text {
+                    required property string modelData
+                    text: modelData
+                    color: "#8a9399"
+                    font.pixelSize: 11
+                }
+            }
+            Text {
+                readonly property bool clickable: root.hoverIndex >= 0 && root.backend !== null
+                                                  && root.backend.filterValueAt(root.hoverIndex) !== undefined
+                visible: clickable
+                text: root.backend && root.hoverIndex === root.backend.highlight
+                      ? qsTr("Click to clear the filter") : qsTr("Click to filter the dashboard")
+                color: "#4f9a86"
+                font.pixelSize: 11
+                font.italic: true
+            }
         }
     }
 
@@ -187,7 +364,7 @@ Item {
             text: root.headline
             color: root.showsAllGroups
                    ? root.sliceColors[Math.max(0, root.backend.highlight) % root.sliceColors.length]
-                   : "#aab2b8"
+                   : root.theme.muted2
             font.pixelSize: 11
             elide: Text.ElideRight
         }
@@ -200,14 +377,14 @@ Item {
             width: moreLabel.implicitWidth + 16
             height: 22
             radius: 3
-            color: moreMouse.containsMouse ? "#22292d" : "transparent"
-            border.color: root.insightsOpen ? "#4f9a86" : "#3a4348"
+            color: moreMouse.containsMouse ? root.theme.hover : "transparent"
+            border.color: root.insightsOpen ? "#4f9a86" : root.theme.border
 
             Text {
                 id: moreLabel
                 anchors.centerIn: parent
                 text: root.insightsOpen ? qsTr("Show less ▴") : qsTr("Show more ▾")
-                color: "#c9ced2"
+                color: root.theme.text2
                 font.pixelSize: 11
             }
 
@@ -231,8 +408,8 @@ Item {
         visible: root.insightsOpen && !root.exporting && root.details.length > 0
         height: detailColumn.implicitHeight + 16
         radius: 4
-        color: "#151a1d"
-        border.color: "#3a4348"
+        color: root.theme.panel
+        border.color: root.theme.border
         z: 10
 
         Column {
@@ -245,7 +422,7 @@ Item {
 
             Text {
                 text: qsTr("Insights")
-                color: "#e6e8ea"
+                color: root.theme.text
                 font.pixelSize: 12
                 font.bold: true
             }
@@ -255,7 +432,7 @@ Item {
                 Text {
                     width: detailColumn.width
                     text: "• " + modelData
-                    color: "#aab2b8"
+                    color: root.theme.muted2
                     font.pixelSize: 11
                     wrapMode: Text.Wrap
                 }
@@ -269,7 +446,7 @@ Item {
         text: !root.backend || root.backend.rowCount === 0 ? qsTr("Load a dataset to see this chart")
               : root.backend.groupOptions.length === 0 ? qsTr("No text column to group by")
               : qsTr("Nothing to show for this column")
-        color: "#5a6369"
+        color: root.theme.faint
         font.pixelSize: 13
     }
 

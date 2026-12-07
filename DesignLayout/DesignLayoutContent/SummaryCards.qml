@@ -30,10 +30,10 @@ RowLayout {
         model: [
             { label: qsTr("Rows shown"),
               value: graphController.tableModel.count.toLocaleString(Qt.locale(), "f", 0) },
-            { label: qsTr("Min · %1").arg(root.column), value: root.fmt(root.stats.min) },
-            { label: qsTr("Max · %1").arg(root.column), value: root.fmt(root.stats.max) },
-            { label: qsTr("Average · %1").arg(root.column), value: root.fmt(root.stats.mean) },
-            { label: qsTr("Median · %1").arg(root.column), value: root.fmt(root.stats.median) }
+            { label: root.column !== "" ? qsTr("Min · %1").arg(root.column) : qsTr("Min"), value: root.fmt(root.stats.min) },
+            { label: root.column !== "" ? qsTr("Max · %1").arg(root.column) : qsTr("Max"), value: root.fmt(root.stats.max) },
+            { label: root.column !== "" ? qsTr("Average · %1").arg(root.column) : qsTr("Average"), value: root.fmt(root.stats.mean) },
+            { label: root.column !== "" ? qsTr("Median · %1").arg(root.column) : qsTr("Median"), value: root.fmt(root.stats.median) }
         ]
 
         delegate: Rectangle {

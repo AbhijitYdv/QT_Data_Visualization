@@ -51,6 +51,26 @@ qt_add_resources(${CMAKE_PROJECT_NAME} "configuration"
     FILES
         qtquickcontrols2.conf)
 
+# App version (shown in the About dialog) and icons.
+set(DATASCOPE_VERSION "1.0.0")
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+    DATASCOPE_VERSION="${DATASCOPE_VERSION}")
+qt_add_resources(${CMAKE_PROJECT_NAME} "appicon"
+    PREFIX "/"
+    FILES
+        App/icons/datascope.png)
+if (WIN32)
+    # .exe icon in Explorer and the taskbar; no console window behind the app.
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE App/icons/datascope.rc)
+    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE ON)
+elseif (APPLE)
+    # Used when the app is packaged as a .app bundle (macdeployqt).
+    set(DATASCOPE_ICNS ${CMAKE_CURRENT_SOURCE_DIR}/App/icons/DataScope.icns)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${DATASCOPE_ICNS})
+    set_source_files_properties(${DATASCOPE_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES MACOSX_BUNDLE_ICON_FILE DataScope.icns)
+endif()
+
 target_link_libraries(${CMAKE_PROJECT_NAME}
     PRIVATE
     dataparsers

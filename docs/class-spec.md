@@ -1,5 +1,10 @@
 # Class Specification (QML dashboard)
 
+> **Note:** this is the original design plan from October 2026. Some classes
+> were renamed or merged while building (for example, `GraphController` does
+> the dataset and filter work, and `Exporter` handles export). The README has
+> the current architecture.
+
 Status: draft for team review. This is the contract both developers code against. If a signature here changes, update this file in the same pull request.
 
 ## Layers

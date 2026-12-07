@@ -288,8 +288,10 @@ private slots:
         QTest::newRow("negative") << -7.5 << "-7.5";
         QTest::newRow("zero") << 0.0 << "0";
         QTest::newRow("tiny negative rounds") << -0.00004 << "-4e-05";
-        QTest::newRow("big") << 2.5e10 << "2.5e+10";
-        QTest::newRow("million") << 1234567.0 << "1234567";
+        QTest::newRow("big") << 2.5e10 << "25,000,000,000";
+        QTest::newRow("huge") << 2.5e16 << "2.5e+16";
+        QTest::newRow("million") << 1234567.0 << "1,234,567";
+        QTest::newRow("grouped decimals") << -1550000.25 << "-1,550,000.25";
         QTest::newRow("nan") << std::numeric_limits<double>::quiet_NaN() << "–";
     }
     void formatNumber()
@@ -297,6 +299,21 @@ private slots:
         QFETCH(double, value);
         QFETCH(QString, text);
         QCOMPARE(Exporter::formatNumber(value), text);
+    }
+
+    void formatNumberDecimals()
+    {
+        QCOMPARE(Exporter::formatNumber(1129363.636363, 2), QString("1,129,363.64"));
+        QCOMPARE(Exporter::formatNumber(2.5, 0), QString("3"));      // rounds half away from zero
+        QCOMPARE(Exporter::formatNumber(1200.0, 0), QString("1,200")); // no "." to trim: zeros stay
+    }
+
+    void formatDate()
+    {
+        QCOMPARE(Exporter::formatDate(QDateTime(QDate(2026, 12, 1), QTime(10, 59))),
+                 QString("Dec 1, 2026, 10:59 AM"));
+        QCOMPARE(Exporter::formatDate(QDateTime(QDate(2026, 3, 9), QTime(15, 5))),
+                 QString("Mar 9, 2026, 3:05 PM"));
     }
 
     void pdfTwoPages()
@@ -337,6 +354,71 @@ private slots:
         FakeTable model({"price"}, {1}, 5);
         const QString path = e.finishPdfExport(QDir(dir.path()).filePath("c.pdf"), &model, {{"rows", 5}});
         QCOMPARE(pdfPageCount(path), pages);
+    }
+
+    int pagesFor(int rows, int columns, bool withTable)
+    {
+        QTemporaryDir dir;
+        Exporter e;
+        addCards(e, 1);
+        QStringList heads;
+        QVector<int> types;
+        for (int c = 0; c < columns; ++c) {
+            heads << QString("col_%1").arg(c);
+            types << 1;
+        }
+        FakeTable model(heads, types, rows);
+        const QString path = e.finishPdfExport(QDir(dir.path()).filePath("t.pdf"), &model,
+                                               {{"rows", rows}, {"includeTable", withTable}});
+        return pdfPageCount(path);
+    }
+
+    void pdfDataTableAddsPages()
+    {
+        const int without = pagesFor(50, 3, false);
+        QCOMPARE(without, 2);                      // charts + summary
+        QVERIFY(pagesFor(50, 3, true) > without);  // + table page(s)
+        QVERIFY(pagesFor(500, 3, true) > pagesFor(50, 3, true));
+        QCOMPARE(pagesFor(0, 3, true), 3);         // "No rows to show" page
+    }
+
+    void pdfDataTableIsCapped()
+    {
+        // 2,000-row cap: 5,000 rows give as many pages as 2,000.
+        QCOMPARE(pagesFor(5000, 2, true), pagesFor(2000, 2, true));
+        // 14-column cap: 40 columns don't add table pages (only summary rows).
+        QCOMPARE(pagesFor(30, 40, true) - pagesFor(30, 40, false),
+                 pagesFor(30, 14, true) - pagesFor(30, 14, false));
+    }
+
+    void leftOutChartsAreNotWarnings()
+    {
+        QTemporaryDir dir;
+        Exporter e;
+        e.beginCardExport(3);
+        e.addCardImage(0, "Line", QVariant::fromValue(solid(10, 10, Qt::white)));
+        e.skipCard(1);                       // e.g. map without coordinates
+        e.skipCard(1);                       // twice: ignored
+        e.addCardImage(1, "Late", QVariant::fromValue(solid(10, 10, Qt::white))); // ignored
+        e.addCardImage(2, "Bar", QVariant::fromValue(solid(10, 10, Qt::white)));
+        QCOMPARE(e.receivedCards(), 3);
+        const QString zip = e.finishCardExport(QDir(dir.path()).filePath("a.zip"));
+        QCOMPARE(readZip(zip).names, QStringList({"a/01_Line.png", "a/02_Bar.png"}));
+        QVERIFY(e.lastError().isEmpty());
+
+        e.beginCardExport(2);
+        e.skipCard(0);
+        e.addCardImage(1, "Bar", QVariant::fromValue(solid(10, 10, Qt::white)));
+        const QString pdf = e.finishPdfExport(QDir(dir.path()).filePath("a.pdf"), nullptr, {});
+        QCOMPARE(pdfPageCount(pdf), 2);
+        QVERIFY(e.lastError().isEmpty());
+
+        // Everything left out: nothing to export.
+        QSignalSpy failed(&e, &Exporter::exportFailed);
+        e.beginCardExport(1);
+        e.skipCard(0);
+        QVERIFY(e.finishPdfExport(QDir(dir.path()).filePath("b.pdf"), nullptr, {}).isEmpty());
+        QCOMPARE(failed.count(), 1);
     }
 
     void capturingResetsWhenExportEnds()

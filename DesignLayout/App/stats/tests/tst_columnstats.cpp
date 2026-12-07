@@ -81,6 +81,57 @@ private slots:
         QCOMPARE(s.max, expected[4]);
     }
 
+    void mean()
+    {
+        QCOMPARE(ColumnStats::fiveNumber({1, 2, 3, 4}).mean, 2.5);
+        QCOMPARE(ColumnStats::fiveNumber({2800, 19000, 38000, 90000, 1550000}).mean, 339960.0);
+    }
+
+    void idNames_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("isId");
+        QTest::newRow("id") << "id" << true;
+        QTest::newRow("ID") << " ID " << true;
+        QTest::newRow("row #") << "Row #" << true;
+        QTest::newRow("index") << "index" << true;
+        QTest::newRow("user_id") << "user_id" << true;
+        QTest::newRow("Customer ID") << "Customer ID" << true;
+        QTest::newRow("price") << "price" << false;
+        QTest::newRow("width") << "width" << false;      // ends in "id" but isn't one
+        QTest::newRow("paid") << "paid" << false;
+        QTest::newRow("latitude") << "latitude" << false;
+    }
+    void idNames()
+    {
+        QFETCH(QString, name);
+        QFETCH(bool, isId);
+        QCOMPARE(ColumnStats::looksLikeIdName(name), isId);
+    }
+
+    void rowNumbers()
+    {
+        QVERIFY(ColumnStats::looksLikeRowNumbers({1, 2, 3, 4, 5}));
+        QVERIFY(ColumnStats::looksLikeRowNumbers({0, 1, 2}));
+        QVERIFY(!ColumnStats::looksLikeRowNumbers({1, 2}));        // too short to tell
+        QVERIFY(!ColumnStats::looksLikeRowNumbers({1, 2, 4}));     // gap
+        QVERIFY(!ColumnStats::looksLikeRowNumbers({3, 4, 5}));     // doesn't start at 0/1
+        QVERIFY(!ColumnStats::looksLikeRowNumbers({5, 4, 3, 2, 1}));
+        QVERIFY(!ColumnStats::looksLikeRowNumbers({1, 2, 3.5}));
+    }
+
+    void summarizeFlagsIds()
+    {
+        // "id" by name; "n" counts 1..4 in row order; "price" is a measurement.
+        FakeDatasetModel model({"id", "n", "price"}, {1, 1, 1},
+                               {{7.0, 1.0, 10.0}, {3.0, 2.0, 20.0}, {9.0, 3.0, 30.0}, {1.0, 4.0, 40.0}});
+        const auto out = ColumnStats::summarize(&model);
+        QCOMPARE(out.size(), 3);
+        QVERIFY(out[0].isId);
+        QVERIFY(out[1].isId);
+        QVERIFY(!out[2].isId);
+    }
+
     void emptyIsInvalid()
     {
         QVERIFY(!ColumnStats::fiveNumber({}).valid);

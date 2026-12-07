@@ -1,4 +1,9 @@
 #include "piebackend.h"
+
+#include "axisticks.h"
+
+#include <algorithm>
+#include <cmath>
 #include "chartdata.h"
 #include "modelaccess.h"
 
@@ -78,6 +83,15 @@ void PieBackend::scheduleRefresh()
     QMetaObject::invokeMethod(this, [this] { refresh(); }, Qt::QueuedConnection);
 }
 
+void PieBackend::setMaxSlices(int slices)
+{
+    slices = std::max(0, slices);
+    if (slices == m_maxSlices)
+        return;
+    m_maxSlices = slices;
+    scheduleRefresh();
+}
+
 void PieBackend::refresh()
 {
     m_queued = false;
@@ -134,7 +148,7 @@ void PieBackend::refresh()
         const QString filterLabel = m_filterValue.isEmpty()
                                         ? QCoreApplication::translate("ChartData", "(blank)")
                                         : m_filterValue;
-        const auto groups = ChartData::groups(labels, values);
+        const auto groups = ChartData::groups(labels, values, m_maxSlices);
         for (const ChartData::Group &g : groups) {
             if (byFilter && !g.isOther && g.label == filterLabel)
                 m_highlight = static_cast<int>(m_labels.size());
@@ -147,4 +161,29 @@ void PieBackend::refresh()
     }
 
     emit changed();
+}
+
+QVariantMap PieBackend::sliceInfo(int index) const
+{
+    if (index < 0 || index >= m_labels.size() || index >= m_values.size())
+        return {};
+    const double v = m_values.at(index).toDouble();
+    const int share = m_total > 0 ? int(std::lround(100.0 * v / m_total)) : 0;
+    QStringList lines;
+    lines << tr("%1: %2 (%3%)").arg(valueName(), AxisTicks::fullNumber(v)).arg(share);
+    if (hasOther() && index == m_labels.size() - 1)
+        lines << tr("Smaller %1 groups merged").arg(groupColumn());
+    if (index == highlight())
+        lines << tr("The filtered group (%1 = %2)").arg(groupColumn(), m_labels.at(index));
+    return {{QStringLiteral("title"), m_labels.at(index)}, {QStringLiteral("lines"), lines}};
+}
+
+QVariant PieBackend::filterValueAt(int index) const
+{
+    if (index < 0 || index >= m_labels.size() || (hasOther() && index == m_labels.size() - 1))
+        return {};
+    const QString label = m_labels.at(index);
+    if (label == QCoreApplication::translate("ChartData", "(blank)"))
+        return QString(QLatin1String("")); // a real empty string, not null
+    return label.trimmed();
 }

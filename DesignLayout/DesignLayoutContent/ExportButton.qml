@@ -13,7 +13,9 @@ import QtQuick.Dialogs
 // While charts are captured, exporter.capturing hides their controls.
 //   ExportButton { cards: [lineCard, barCard, ...]; summaryItem: summaryCards }
 // With `directKind: "pdf"` (or "zip") it skips the menu: one click goes straight
-// to the save dialog for the current dashboard in that format.
+// to the save dialog for the current dashboard in that format. Add
+// `allCharts: true` to export every installed chart instead (charts whose
+// backend says `applicable: false`, like the map without coordinates, are left out).
 Rectangle {
     id: root
     property string text: qsTr("Export snapshot")
@@ -22,8 +24,13 @@ Rectangle {
     property real scale2x: 2
     // "" = show the menu; "pdf" / "zip" = export the current dashboard in one click.
     property string directKind: ""
+    // With directKind: every installed chart, not just the ones on the dashboard.
+    property bool allCharts: false
     // Only the button that started an export shows its result (there can be two).
     property bool started: false
+    // Keyboard shortcut ("" = none) and what the button does, for the tooltip.
+    property string shortcut: ""
+    property string hint: ""
 
     readonly property bool canExport: !exporter.busy && !graphController.loading
                                       && graphController.rowCount > 0
@@ -51,13 +58,31 @@ Rectangle {
         enabled: root.canExport
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            if (root.directKind !== "")
-                root.askWhereToSave(root.directKind, null)
-            else
-                exportMenu.popup(root, 0, root.height + 4)
-        }
+        onClicked: root.activate()
     }
+
+    function activate() {
+        if (root.directKind !== "" && root.allCharts)
+            root.askWhereToSave(root.directKind, root.allApplicableCharts())
+        else if (root.directKind === "pdf")
+            root.askWhereToSave("pdf", root.activeCharts())
+        else if (root.directKind !== "")
+            root.askWhereToSave(root.directKind, null)
+        else
+            exportMenu.popup(root, 0, root.height + 4)
+    }
+
+    Shortcut {
+        id: keys
+        sequence: root.shortcut
+        enabled: root.shortcut !== "" && root.canExport && !exportMenu.visible
+        onActivated: root.activate()
+    }
+
+    ToolTip.visible: mouse.containsMouse && root.hint !== ""
+    ToolTip.delay: 600
+    ToolTip.text: root.shortcut !== "" ? qsTr("%1 (%2)").arg(root.hint).arg(keys.nativeText)
+                                       : root.hint
 
     Menu {
         id: exportMenu
@@ -68,8 +93,9 @@ Rectangle {
                 onTriggered: root.askWhereToSave("zip", null)
             }
             MenuItem {
+                // Rendered off-screen in light colours (no flash on the dashboard).
                 text: qsTr("PDF report")
-                onTriggered: root.askWhereToSave("pdf", null)
+                onTriggered: root.askWhereToSave("pdf", root.activeCharts())
             }
         }
         MenuItem {
@@ -183,7 +209,9 @@ Rectangle {
             dataset: graphController.fileName,
             filter: filtered ? graphController.filterColumnName + " = " + graphController.filterValue
                              : "",
-            rows: graphController.tableModel.count
+            rows: graphController.tableModel.count,
+            xColumn: graphController.xColumnName,
+            yColumn: graphController.yColumnName
         }
     }
 
@@ -192,6 +220,16 @@ Rectangle {
         grabCards(function () {
             exporter.finishPdfExport(pdfFile, graphController.tableModel, info)
         }, summaryGrab())
+    }
+
+    // The dashboard's charts as [{ id, name }] (for PDFs, which are rendered off-screen).
+    function activeCharts() {
+        const ids = activeIds()
+        const charts = []
+        for (const plugin of pluginManager.plugins)
+            if (ids.indexOf(plugin.id) >= 0)
+                charts.push({ id: plugin.id, name: plugin.name })
+        return charts
     }
 
     // Plugin ids of the chart cards on the dashboard (pre-ticked in the dialog).
@@ -212,34 +250,31 @@ Rectangle {
         return chart.name
     }
 
+    // Every installed chart; ones that turn out not to fit the data are left out.
+    function allApplicableCharts() {
+        const charts = []
+        for (const plugin of pluginManager.plugins)
+            charts.push({ id: plugin.id, name: plugin.name, skipIfNotApplicable: true })
+        return charts
+    }
+
     function exportChosen(charts, kind, file) {
         exporter.beginCardExport(charts.length)
         if (charts.length === 0)
             return
         const list = charts.map(function (c) {
-            return { id: c.id, title: root.titleFor(c), tag: c.id.split(".").pop() }
+            return { id: c.id, title: root.titleFor(c), tag: c.id.split(".").pop(),
+                     skipIfNotApplicable: c.skipIfNotApplicable === true }
         })
         const info = pdfInfo()
         exporter.capturing = true
+        stage.forPdf = kind === "pdf"
         stage.capture(list, function () {
-            if (kind !== "pdf") {
+            stage.forPdf = false
+            if (kind === "pdf")
+                exporter.finishPdfExport(file, graphController.tableModel, info)
+            else
                 exporter.finishCardExport(file)
-                return
-            }
-            // The PDF also gets the summary tiles from the dashboard.
-            const extras = summaryGrab()
-            if (extras.length === 0) {
-                exporter.finishPdfExport(file, graphController.tableModel, info)
-                return
-            }
-            const extra = extras[0]
-            const started = extra.item.grabToImage(function (result) {
-                extra.onImage(result.image)
-                exporter.finishPdfExport(file, graphController.tableModel, info)
-            }, Qt.size(Math.round(extra.item.width * root.scale2x),
-                       Math.round(extra.item.height * root.scale2x)))
-            if (!started)
-                exporter.finishPdfExport(file, graphController.tableModel, info)
         })
     }
 
