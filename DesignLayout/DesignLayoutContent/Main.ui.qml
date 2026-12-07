@@ -57,6 +57,15 @@ Rectangle {
             font.bold: true
         }
 
+        // Active filter, e.g. "Filter: region = NJ  ✕" (logic in FilterChip.qml)
+        FilterChip {
+            id: filterChip
+            anchors.left: appTitle.right
+            anchors.leftMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            maxWidth: headerActions.x - x - 16
+        }
+
         Row {
             id: headerActions
             anchors.right: parent.right
@@ -74,6 +83,8 @@ Rectangle {
             ExportButton {
                 id: exportButton
                 text: qsTr("Export snapshot")
+                shortcut: "Ctrl+E"
+                hint: qsTr("Export PNGs or a PDF of the current or chosen charts")
                 cards: [mapCard, lineCard, barCard, areaCard,
                     histogramCard, pieCard, scatterCard]
                 summaryItem: summaryCards
@@ -84,11 +95,18 @@ Rectangle {
             ExportButton {
                 id: exportPdfButton
                 text: qsTr("Export PDF")
+                shortcut: "Ctrl+P"
+                hint: qsTr("PDF report with every chart")
                 directKind: "pdf"
                 allCharts: true
                 cards: [mapCard, lineCard, barCard, areaCard,
                     histogramCard, pieCard, scatterCard]
                 summaryItem: summaryCards
+            }
+
+            // About dialog (logic in AboutButton.qml)
+            AboutButton {
+                id: aboutButton
             }
         }
 
@@ -385,7 +403,8 @@ Rectangle {
 
                 DashboardCard {
                     id: histogramCard
-                    title: qsTr("Histogram") + " · " + graphController.yColumnName
+                    title: graphController.yColumnName !== "" ? qsTr("Histogram") + " · " + graphController.yColumnName
+                                                              : qsTr("Histogram")
                     tag: "histogram"
                     visible: histogramPlugin.checked
                     Layout.fillWidth: true

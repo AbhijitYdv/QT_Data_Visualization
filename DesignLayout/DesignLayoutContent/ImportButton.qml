@@ -1,7 +1,8 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 
-// Flat header button that opens a .csv/.txt picker and loads the file.
+// Flat header button that opens the file picker and loads the file (Ctrl+O / Cmd+O).
 Rectangle {
     id: root
     property string text: qsTr("Load dataset")
@@ -29,6 +30,17 @@ Rectangle {
         cursorShape: Qt.PointingHandCursor
         onClicked: fileDialog.open()
     }
+
+    Shortcut {
+        id: openShortcut
+        sequence: StandardKey.Open
+        enabled: !graphController.loading
+        onActivated: fileDialog.open()
+    }
+
+    ToolTip.visible: mouse.containsMouse
+    ToolTip.delay: 600
+    ToolTip.text: qsTr("Load a data file (%1)").arg(openShortcut.nativeText)
 
     FileDialog {
         id: fileDialog

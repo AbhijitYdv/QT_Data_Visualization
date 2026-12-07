@@ -24,4 +24,6 @@ qt6_add_qml_module(DesignLayoutContent
         "ExportButton.qml"
         "ExportChartsDialog.qml"
         "ExportStage.qml"
+        "FilterChip.qml"
+        "AboutButton.qml"
 )

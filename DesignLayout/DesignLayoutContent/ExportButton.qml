@@ -28,6 +28,9 @@ Rectangle {
     property bool allCharts: false
     // Only the button that started an export shows its result (there can be two).
     property bool started: false
+    // Keyboard shortcut ("" = none) and what the button does, for the tooltip.
+    property string shortcut: ""
+    property string hint: ""
 
     readonly property bool canExport: !exporter.busy && !graphController.loading
                                       && graphController.rowCount > 0
@@ -55,17 +58,31 @@ Rectangle {
         enabled: root.canExport
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            if (root.directKind !== "" && root.allCharts)
-                root.askWhereToSave(root.directKind, root.allApplicableCharts())
-            else if (root.directKind === "pdf")
-                root.askWhereToSave("pdf", root.activeCharts())
-            else if (root.directKind !== "")
-                root.askWhereToSave(root.directKind, null)
-            else
-                exportMenu.popup(root, 0, root.height + 4)
-        }
+        onClicked: root.activate()
     }
+
+    function activate() {
+        if (root.directKind !== "" && root.allCharts)
+            root.askWhereToSave(root.directKind, root.allApplicableCharts())
+        else if (root.directKind === "pdf")
+            root.askWhereToSave("pdf", root.activeCharts())
+        else if (root.directKind !== "")
+            root.askWhereToSave(root.directKind, null)
+        else
+            exportMenu.popup(root, 0, root.height + 4)
+    }
+
+    Shortcut {
+        id: keys
+        sequence: root.shortcut
+        enabled: root.shortcut !== "" && root.canExport && !exportMenu.visible
+        onActivated: root.activate()
+    }
+
+    ToolTip.visible: mouse.containsMouse && root.hint !== ""
+    ToolTip.delay: 600
+    ToolTip.text: root.shortcut !== "" ? qsTr("%1 (%2)").arg(root.hint).arg(keys.nativeText)
+                                       : root.hint
 
     Menu {
         id: exportMenu
