@@ -5,7 +5,8 @@ import QtQuick.Controls
 
 // Sidebar "Recent" list: the last 10 datasets loaded this session.
 // Click a row to bring that data back (replaces the current chart).
-// The × on a row removes it; "Clear" empties the list.
+// The × on a row removes it (and unloads it if it's on screen).
+// "Clear all" empties the list and unloads the dataset, back to an empty dashboard.
 // Hidden until something has been loaded.
 Column {
     id: root
@@ -18,7 +19,7 @@ Column {
 
     Item {
         width: root.width
-        height: 18
+        height: 22
 
         Text {
             anchors.left: parent.left
@@ -28,22 +29,37 @@ Column {
             font.pixelSize: 13
         }
 
-        Text {
-            id: clearLink
+        Rectangle {
+            id: clearButton
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Clear")
-            color: clearMouse.containsMouse ? "#e6e8ea" : "#5a6369"
-            font.pixelSize: 11
+            width: clearText.implicitWidth + 16
+            height: 20
+            radius: 4
+            color: clearMouse.containsMouse ? "#2a3236" : "transparent"
+            border.color: clearMouse.containsMouse ? "#4f9a86" : "#2f383d"
+            opacity: graphController.loading ? 0.5 : 1.0
+
+            Text {
+                id: clearText
+                anchors.centerIn: parent
+                text: qsTr("Clear all")
+                color: clearMouse.containsMouse ? "#e6e8ea" : "#8a9399"
+                font.pixelSize: 11
+            }
 
             MouseArea {
                 id: clearMouse
                 anchors.fill: parent
-                anchors.margins: -4
                 hoverEnabled: true
+                enabled: !graphController.loading
                 cursorShape: Qt.PointingHandCursor
                 onClicked: graphController.clearHistory()
             }
+
+            ToolTip.visible: clearMouse.containsMouse
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("Remove every recent file and clear the dashboard")
         }
     }
 

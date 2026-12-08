@@ -79,6 +79,9 @@ public:
     Q_INVOKABLE bool openFromHistory(int row);
     Q_INVOKABLE void removeFromHistory(int row);
     Q_INVOKABLE void clearHistory();
+    // Unloads the dataset on screen: empty dashboard, no filter, and the
+    // app no longer reopens it next launch. Recent is left as it is.
+    Q_INVOKABLE void clearData();
 
     // Click to filter (a pie slice, a map marker): sets the dashboard filter
     // to column = value, or clears it when that filter is already on.
@@ -134,6 +137,7 @@ private:
     void restoreSelection(const DatasetSelection &selection);
     void rememberSelection();
     void saveSession() const;
+    void forgetSession() const;
     void refreshFilterValues();
     void applyFilter();
     void setStatus(const QString &message);
