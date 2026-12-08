@@ -10,7 +10,7 @@ Infrastructure notes: [docs/infrastructure.md](docs/infrastructure.md).
 
 ## Features
 
-- **Import:** CSV / TSV / TXT, JSON, JSON Lines, GeoJSON, SQLite and XML.
+- **Import:** CSV / TSV / TXT, Excel (.xlsx), JSON, JSON Lines, GeoJSON, SQLite and XML.
   Column types (text, number, date) are detected automatically; ambiguous
   dates are read as US month/day. Recently opened datasets are listed.
 - **Charts (plugins):** line, area, scatter, bar, histogram, pie and a US map

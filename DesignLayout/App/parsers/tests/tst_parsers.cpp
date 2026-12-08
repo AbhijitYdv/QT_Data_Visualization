@@ -284,6 +284,54 @@ private slots:
 
     // ------------------------------------------------------------------ XML
 
+    // Excel: a real workbook (shared strings, styles) whose first sheet only
+    // has a title, so the data sheet is the one read.
+    void xlsxSkipsEmptySheetAndReadsTypes()
+    {
+        const GraphTable t = parseDataFile(sample("stores.xlsx"));
+        checkShape(t);
+        QCOMPARE(t.section, QStringLiteral("Stores"));
+        QVERIFY(t.fileName.endsWith(QStringLiteral("– Stores")));
+        QCOMPARE(t.headers, (QStringList{"Store", "City", "State", "Latitude", "Longitude",
+                                         "Opened", "Monthly sales", "Rating", "Open late"}));
+        QCOMPARE(t.rows.size(), 15);
+        QCOMPARE(t.rows.at(0).at(0), QStringLiteral("Glassboro Main"));
+        QCOMPARE(t.rows.at(0).at(5), QStringLiteral("2015-03-14"));   // date-formatted number
+        QCOMPARE(t.rows.at(0).at(6), QStringLiteral("84250.5"));
+        QCOMPARE(t.rows.at(5).at(5), QStringLiteral("2016-02-29"));   // leap day
+        QCOMPARE(t.rows.at(8).at(7), QString());                      // empty cell stays empty
+        QCOMPARE(t.rows.at(0).at(8), QStringLiteral("TRUE"));
+        QCOMPARE(t.types.at(0), int(CellType::Text));
+        QCOMPARE(t.types.at(3), int(CellType::Number));
+        QCOMPARE(t.types.at(5), int(CellType::Date));
+        QCOMPARE(t.types.at(6), int(CellType::Number));
+    }
+
+    // 1904 date system, times, inline strings, a blank and a repeated header,
+    // and a blank row in the middle.
+    void xlsxDatesHeadersAndGaps()
+    {
+        const GraphTable t = parseDataFile(QStringLiteral(TEST_DATA_DIR "/dates1904.xlsx"));
+        checkShape(t);
+        QCOMPARE(t.headers, (QStringList{"When", "Value", "Column 3", "Value (2)", "Note"}));
+        QCOMPARE(t.rows.size(), 3);                                   // blank row dropped
+        QCOMPARE(t.rows.at(0).at(0), QStringLiteral("2024-03-01 14:30:00"));
+        QCOMPARE(t.rows.at(1).at(0), QStringLiteral("2024-03-02"));
+        QCOMPARE(t.rows.at(2).at(0), QStringLiteral("2024-03-04 08:00:15"));
+        QCOMPARE(t.rows.at(1).at(1), QString());
+        QCOMPARE(t.rows.at(2).at(1), QStringLiteral("#N/A"));
+        QCOMPARE(t.rows.at(2).at(4), QStringLiteral("after a blank row"));
+        QCOMPARE(t.types.at(0), int(CellType::Date));
+        QCOMPARE(t.types.at(3), int(CellType::Number));
+    }
+
+    void xlsxErrors()
+    {
+        const GraphTable notZip = parseDataFile(writeFile("fake.xlsx", "a,b\n1,2\n"));
+        QVERIFY2(!notZip.error.isEmpty(), "text renamed to .xlsx must not load");
+        QVERIFY(parseDataFile(sample("stores.xlsx")).error.isEmpty());
+    }
+
     void xmlRecords()
     {
         const GraphTable t = parseDataFile(sample("inventory.xml"));

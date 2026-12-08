@@ -86,7 +86,7 @@ Rectangle {
             Text {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: qsTr("A plugin-based C++/Qt dashboard: import CSV, JSON, GeoJSON, SQLite or XML "
+                text: qsTr("A plugin-based C++/Qt dashboard: import CSV, Excel, JSON, GeoJSON, SQLite or XML "
                            + "data, explore it in charts, and export PNGs or a PDF report.")
                 color: "#c4c9cc"
                 font.pixelSize: 13

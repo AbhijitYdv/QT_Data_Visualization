@@ -107,16 +107,29 @@ void GraphController::removeFromHistory(int row)
     const DatasetHistory::Entry *entry = m_history->entryAt(row);
     if (!entry)
         return;
-    // The chart on screen stays; it just isn't linked to an entry any more.
-    if (entry->id == m_currentEntryId)
-        m_currentEntryId = -1;
+    // Removing the dataset on screen deselects it too.
+    const bool current = entry->id == m_currentEntryId;
     m_history->removeAt(row);
+    if (current)
+        clearData();
 }
 
 void GraphController::clearHistory()
 {
-    m_currentEntryId = -1;
     m_history->clear();
+    clearData();
+}
+
+void GraphController::clearData()
+{
+    if (m_loading)
+        return;
+    m_currentEntryId = -1;
+    m_history->setCurrentId(-1);
+    m_hasPendingRestore = false;
+    applyTable(GraphTable{});
+    setStatus(QString());   // back to the "Use Load dataset" hint
+    forgetSession();
 }
 
 QStringList GraphController::fileFilters() const
@@ -258,6 +271,14 @@ void GraphController::saveSession() const
     s.setValue("filterColumn", filterColumnName());
     s.setValue("filterValue", m_filterValue);
     s.endGroup();
+}
+
+void GraphController::forgetSession() const
+{
+    if (!m_rememberSession)
+        return;
+    QSettings s;
+    s.remove(kSessionGroup);
 }
 
 bool GraphController::reopenLastSession()

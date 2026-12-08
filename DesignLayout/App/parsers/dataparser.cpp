@@ -28,6 +28,7 @@ const QList<Format> &formats()
         {QT_TRANSLATE_NOOP("Parsers", "GeoJSON"), {"geojson"}, parseGeoJson},
         {QT_TRANSLATE_NOOP("Parsers", "SQLite"), {"db", "sqlite", "sqlite3"}, parseSqlite},
         {QT_TRANSLATE_NOOP("Parsers", "XML"), {"xml"}, parseXml},
+        {QT_TRANSLATE_NOOP("Parsers", "Excel"), {"xlsx", "xlsm"}, parseXlsx},
     };
     return list;
 }
@@ -53,18 +54,20 @@ QString binaryFileError(const QByteArray &head, const QString &suffix)
     if (head.startsWith("SQLite format 3"))
         return {};
     if (head.startsWith("PK\x03\x04")) { // zip container
+        if (suffix == u"xlsx" || suffix == u"xlsm")
+            return {}; // read by parseXlsx
         if (suffix.startsWith(u"xl"))
-            return tr("Excel workbooks can't be read yet. In Excel, use File > Save As > "
-                      "CSV, then load the CSV.");
+            return tr("Only .xlsx and .xlsm workbooks can be read. In Excel, use File > "
+                      "Save As > Excel Workbook (.xlsx), then load that.");
         if (suffix == u"ods")
             return tr("OpenDocument spreadsheets can't be read yet. Save the sheet as CSV, "
                       "then load the CSV.");
-        return tr("This is a zip archive (or an Excel/Office file). Unzip it or save it as "
-                  "CSV, then load that.");
+        return tr("This is a zip archive (or an Office file). Unzip it, or save it as "
+                  ".xlsx or CSV, then load that.");
     }
     if (head.startsWith("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"))
         return tr("Old Excel (.xls) workbooks can't be read. In Excel, use File > Save As > "
-                  "CSV, then load the CSV.");
+                  "Excel Workbook (.xlsx), then load that.");
     if (head.startsWith("PAR1"))
         return tr("Parquet files aren't supported yet. Export the data to CSV first.");
     if (head.startsWith("\x1F\x8B"))

@@ -23,6 +23,7 @@ GraphTable parseJsonLines(const QString &path); // .jsonl .ndjson
 GraphTable parseGeoJson(const QString &path);   // .geojson
 GraphTable parseSqlite(const QString &path);    // .db .sqlite .sqlite3
 GraphTable parseXml(const QString &path);       // .xml
+GraphTable parseXlsx(const QString &path);      // .xlsx .xlsm
 
 // Shared between the JSON and GeoJSON parsers.
 
