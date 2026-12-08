@@ -14,7 +14,7 @@
 
 class DatasetHistory;
 
-// Loads a data file (CSV, TSV, TXT, JSON, JSON Lines, GeoJSON, SQLite or XML;
+// Loads a data file (CSV, TSV, TXT, Excel, JSON, JSON Lines, GeoJSON, SQLite or XML;
 // see parsers/dataparser.h) in the background on a worker thread
 // (QtConcurrent), and holds what every card shares:
 //  - the X / Y / filter choices from the sidebar;

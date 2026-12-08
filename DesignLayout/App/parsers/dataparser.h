@@ -8,7 +8,8 @@
 
 // The one entry point the app uses to read a data file.
 //
-// Supported: CSV / TSV / TXT, JSON, JSON Lines, GeoJSON, SQLite and XML.
+// Supported: CSV / TSV / TXT, JSON, JSON Lines, GeoJSON, SQLite, XML and
+// Excel (.xlsx / .xlsm).
 // To add a format: write `GraphTable parseXyz(const QString &path)` in its own
 // file, declare it in formatparsers.h and add one line to the table in
 // dataparser.cpp.

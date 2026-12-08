@@ -32,7 +32,7 @@ Rectangle {
             wrapMode: Text.WordWrap
             text: graphController.statusMessage !== ""
                   ? graphController.statusMessage
-                  : qsTr("Use Load dataset (CSV, JSON, GeoJSON, SQLite or XML)")
+                  : qsTr("Use Load dataset (CSV, Excel, JSON, GeoJSON, SQLite or XML)")
             color: "#8a9399"
             font.pixelSize: 11
         }
