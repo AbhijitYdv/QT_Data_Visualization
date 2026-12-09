@@ -23,11 +23,30 @@ Window {
         property bool maximized: false
     }
 
+    // Which charts / panels were on last time: {"line": true, "map": false, ...}
+    Settings {
+        id: chartSettings
+        category: "charts"
+        property string active: ""
+    }
+
+    function pluginRows() {
+        return Array.from(mainScreen.pluginRows.children)
+                    .filter(item => item.objectName !== "" && item.checked !== undefined)
+    }
+
     Component.onCompleted: {
         width = Math.max(minimumWidth, windowSettings.width)
         height = Math.max(minimumHeight, windowSettings.height)
         if (windowSettings.maximized)
             showMaximized()
+
+        try {
+            const saved = JSON.parse(chartSettings.active || "{}")
+            for (const row of pluginRows())
+                if (saved[row.objectName] !== undefined)
+                    row.checked = saved[row.objectName]
+        } catch (e) { }   // bad value: keep the defaults
     }
     onClosing: {
         windowSettings.maximized = visibility === Window.Maximized
@@ -35,6 +54,11 @@ Window {
             windowSettings.width = width
             windowSettings.height = height
         }
+
+        const active = {}
+        for (const row of pluginRows())
+            active[row.objectName] = row.checked
+        chartSettings.active = JSON.stringify(active)
     }
 
     Main {
