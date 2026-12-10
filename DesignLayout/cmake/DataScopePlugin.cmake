@@ -34,7 +34,25 @@ function(datascope_add_plugin target)
         message(FATAL_ERROR "datascope_add_plugin(${target}): SOURCES is required")
     endif()
 
-    qt_add_plugin(${target} SHARED)
+    if (EMSCRIPTEN)
+        set(class_name "")
+        foreach(src IN LISTS arg_SOURCES)
+            if (src MATCHES "\\.cpp$")
+                file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${src}" src_text)
+                if (src_text MATCHES "class[ \t\r\n]+([A-Za-z0-9_]+)[^{;]*IVisualizationPlugin[^{;]*{[^}]*Q_PLUGIN_METADATA")
+                    set(class_name "${CMAKE_MATCH_1}")
+                    break()
+                endif()
+            endif()
+        endforeach()
+        if (NOT class_name)
+            message(FATAL_ERROR "datascope_add_plugin(${target}): no plugin class with "
+                                "Q_PLUGIN_METADATA found in SOURCES")
+        endif()
+        qt_add_plugin(${target} STATIC CLASS_NAME ${class_name})
+    else()
+        qt_add_plugin(${target} SHARED)
+    endif()
     target_sources(${target} PRIVATE ${arg_SOURCES})
 
     # Keep every symbol private to the plugin (Qt still exports the plugin's
@@ -54,6 +72,11 @@ function(datascope_add_plugin target)
             PREFIX "/plugins/${target}"
             BASE   "${CMAKE_CURRENT_SOURCE_DIR}"
             FILES  ${files})
+    endif()
+
+    if (EMSCRIPTEN)
+        target_link_libraries(${arg_APP} PRIVATE ${target})
+        return()
     endif()
 
     # Where the app looks (must match PluginManager::defaultPluginDir()).

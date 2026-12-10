@@ -281,7 +281,7 @@ QString XYBackend::xText(double x) const
     // Dates are stored in UTC, and a date without a time at noon UTC (see
     // parserutils): show them in UTC, and noon as the date alone ("Jan 1, 2024"),
     // so the time zone never shifts the day.
-    const QDateTime when = QDateTime::fromMSecsSinceEpoch(qint64(x), QTimeZone::utc());
+    const QDateTime when = QDateTime::fromMSecsSinceEpoch(qint64(x), QTimeZone::UTC);
     static const QLocale english(QLocale::English, QLocale::UnitedStates);
     return when.time() == QTime(12, 0) ? english.toString(when, QStringLiteral("MMM d, yyyy"))
                                        : english.toString(when, QStringLiteral("MMM d, yyyy, h:mm AP"));

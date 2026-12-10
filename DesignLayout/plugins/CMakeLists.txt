@@ -9,6 +9,7 @@ add_subdirectory(scatterplot)
 add_subdirectory(histogram)
 add_subdirectory(piechart)
 add_subdirectory(usmap)
+add_subdirectory(heatmap)
 
 option(BUILD_CHART_PLUGIN_TESTS "Build the histogram / pie / map plugin tests" ON)
 if (BUILD_CHART_PLUGIN_TESTS)

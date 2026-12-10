@@ -74,6 +74,8 @@ public:
     // Starts loading in the background; returns false if a load is already running.
     Q_INVOKABLE bool loadFile(const QUrl &fileUrl);
 
+    Q_INVOKABLE void openWithBrowserPicker();
+
     // Re-opens a dataset from the Recent list (row 0 = newest). Replaces the
     // current chart. Returns false while a file is still loading.
     Q_INVOKABLE bool openFromHistory(int row);

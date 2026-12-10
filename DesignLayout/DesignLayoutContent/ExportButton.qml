@@ -139,6 +139,17 @@ Rectangle {
     }
 
     function askWhereToSave(kind, chosen) {
+        if (Qt.platform.os === "wasm") {
+            const file = "file:///tmp/" + exporter.suggestedName(graphController.fileName, kind)
+            root.started = true
+            if (chosen)
+                root.exportChosen(chosen, kind, file)
+            else if (kind === "pdf")
+                root.exportPdf(file)
+            else
+                root.exportCards(file)
+            return
+        }
         saveDialog.kind = kind
         saveDialog.chosen = chosen
         saveDialog.currentFolder = exporter.defaultFolder()

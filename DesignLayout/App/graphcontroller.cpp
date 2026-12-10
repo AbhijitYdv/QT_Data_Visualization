@@ -12,6 +12,12 @@
 #include <QSet>
 #include <QtConcurrent/QtConcurrentRun>
 
+#ifdef Q_OS_WASM
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -78,8 +84,35 @@ bool GraphController::loadFile(const QUrl &fileUrl)
         const bool hasSaved = !saved.yColumn.isEmpty();
         applyTable(table, hasSaved ? &saved : nullptr);
     });
+#ifdef Q_OS_WASM
+    watcher->setFuture(QtFuture::makeReadyValueFuture(Parsers::parseDataFile(path)));
+#else
     watcher->setFuture(QtConcurrent::run(Parsers::parseDataFile, path));
+#endif
     return true;
+}
+
+void GraphController::openWithBrowserPicker()
+{
+#ifdef Q_OS_WASM
+    if (m_loading)
+        return;
+    const QString filter = fileFilters().join(QStringLiteral(";;"));
+    QFileDialog::getOpenFileContent(filter, [this](const QString &name, const QByteArray &content) {
+        if (name.isEmpty())
+            return;
+        const QString dir = QStringLiteral("/tmp/datascope");
+        QDir().mkpath(dir);
+        const QString path = dir + QLatin1Char('/') + QFileInfo(name).fileName();
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size()) {
+            setStatus(tr("Could not read %1").arg(name));
+            return;
+        }
+        file.close();
+        loadFile(QUrl::fromLocalFile(path));
+    });
+#endif
 }
 
 bool GraphController::openFromHistory(int row)

@@ -19,6 +19,11 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#ifdef Q_OS_WASM
+#include <QFile>
+#include <QFileDialog>
+#endif
+
 namespace {
 constexpr int kMaxNameLength = 60;
 
@@ -846,6 +851,11 @@ void Exporter::fail(const QString &message)
 
 void Exporter::succeed(const QString &path)
 {
+#ifdef Q_OS_WASM
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly))
+        QFileDialog::saveFileContent(file.readAll(), QFileInfo(path).fileName());
+#endif
     setCapturing(false);
     setBusy(false);
     emit exportFinished(path);

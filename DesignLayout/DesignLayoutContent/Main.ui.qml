@@ -26,6 +26,7 @@ Rectangle {
                                        + (histogramPlugin.checked ? 1 : 0)
                                        + (piePlugin.checked ? 1 : 0)
                                        + (scatterPlugin.checked ? 1 : 0)
+                                       + (heatmapPlugin.checked ? 1 : 0)
     readonly property int chartsShown: otherCharts + (mapOn ? 1 : 0)
     readonly property int maxCharts: mapOn ? 2 : 4
     readonly property bool chartsFull: chartsShown >= maxCharts
@@ -86,7 +87,7 @@ Rectangle {
                 shortcut: "Ctrl+E"
                 hint: qsTr("Export PNGs or a PDF of the current or chosen charts")
                 cards: [mapCard, lineCard, barCard, areaCard,
-                    histogramCard, pieCard, scatterCard]
+                    histogramCard, pieCard, scatterCard, heatmapCard]
                 summaryItem: summaryCards
             }
 
@@ -100,7 +101,7 @@ Rectangle {
                 directKind: "pdf"
                 allCharts: true
                 cards: [mapCard, lineCard, barCard, areaCard,
-                    histogramCard, pieCard, scatterCard]
+                    histogramCard, pieCard, scatterCard, heatmapCard]
                 summaryItem: summaryCards
             }
 
@@ -202,6 +203,14 @@ Rectangle {
                     width: parent.width
                     locked: root.chartsFull
                     text: qsTr("Scatter plot")
+                    checked: false
+                }
+
+                PluginRow {
+                    id: heatmapPlugin
+                    width: parent.width
+                    locked: root.chartsFull
+                    text: qsTr("Heatmap")
                     checked: false
                 }
 
@@ -444,6 +453,21 @@ Rectangle {
                     PluginView {
                         id: scatterPlot
                         pluginId: "core.viz.scatter"
+                    }
+                }
+
+                DashboardCard {
+                    id: heatmapCard
+                    title: qsTr("Heatmap")
+                    tag: "heatmap"
+                    visible: heatmapPlugin.checked
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 100
+                    Layout.preferredHeight: root.cardHeight
+
+                    PluginView {
+                        id: heatmap
+                        pluginId: "core.viz.heatmap"
                     }
                 }
 

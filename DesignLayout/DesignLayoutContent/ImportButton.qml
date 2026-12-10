@@ -28,7 +28,8 @@ Rectangle {
         enabled: !graphController.loading
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: fileDialog.open()
+        onClicked: Qt.platform.os === "wasm" ? graphController.openWithBrowserPicker()
+                                             : fileDialog.open()
     }
 
     Shortcut {
