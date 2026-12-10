@@ -19,6 +19,9 @@ Rectangle {
     //  - without the map: up to 4 charts in a 2 x 2 grid that fills the screen;
     //  - with the map: the map plus at most 1 other chart, side by side (1 x 2),
     //    each the full height. The map takes 3 of the 4 slots.
+    // The sidebar column, so App.qml can save / restore which charts are on.
+    property alias pluginRows: sidebarContent
+
     readonly property bool mapOn: mapPlugin.checked
     readonly property int otherCharts: (linePlugin.checked ? 1 : 0)
                                        + (barPlugin.checked ? 1 : 0)
@@ -160,6 +163,7 @@ Rectangle {
 
                 PluginRow {
                     id: linePlugin
+                    objectName: "line"
                     width: parent.width
                     locked: root.chartsFull
                     text: qsTr("Line chart")
@@ -168,6 +172,7 @@ Rectangle {
 
                 PluginRow {
                     id: barPlugin
+                    objectName: "bar"
                     width: parent.width
                     locked: root.chartsFull
                     text: qsTr("Bar chart")
@@ -176,6 +181,7 @@ Rectangle {
 
                 PluginRow {
                     id: areaPlugin
+                    objectName: "area"
                     width: parent.width
                     locked: root.chartsFull
                     text: qsTr("Area chart")
@@ -184,6 +190,7 @@ Rectangle {
 
                 PluginRow {
                     id: histogramPlugin
+                    objectName: "histogram"
                     width: parent.width
                     locked: root.chartsFull
                     text: qsTr("Histogram")
@@ -192,6 +199,7 @@ Rectangle {
 
                 PluginRow {
                     id: piePlugin
+                    objectName: "pie"
                     width: parent.width
                     locked: root.chartsFull
                     text: qsTr("Pie chart")
@@ -200,6 +208,7 @@ Rectangle {
 
                 PluginRow {
                     id: scatterPlugin
+                    objectName: "scatter"
                     width: parent.width
                     locked: root.chartsFull
                     text: qsTr("Scatter plot")
@@ -216,6 +225,7 @@ Rectangle {
 
                 PluginRow {
                     id: mapPlugin
+                    objectName: "map"
                     width: parent.width
                     locked: root.mapBlocked
                     text: qsTr("US map")
@@ -253,6 +263,7 @@ Rectangle {
 
                 PluginRow {
                     id: summaryPlugin
+                    objectName: "summary"
                     width: parent.width
                     text: qsTr("Summary cards")
                     checked: true
@@ -260,6 +271,7 @@ Rectangle {
 
                 PluginRow {
                     id: tablePlugin
+                    objectName: "table"
                     width: parent.width
                     text: qsTr("Data table")
                     checked: true

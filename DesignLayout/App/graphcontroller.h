@@ -90,11 +90,12 @@ public:
     // Only text columns can filter; anything else is ignored.
     Q_INVOKABLE void toggleFilter(const QString &column, const QString &value);
 
-    // Last session: when on, the open file and its X / Y / filter are saved
-    // (QSettings) whenever they change, and reopenLastSession() loads them
-    // again at startup. Off by default so tests never touch the settings.
+    // Last session: when on, every dataset in Recent (with its X / Y / filter)
+    // and which one is on screen are saved (QSettings) whenever they change,
+    // and reopenLastSession() loads them all again at startup. Off by default
+    // so tests never touch the settings.
     void setRememberSession(bool on) { m_rememberSession = on; }
-    // Starts loading the last file if it still exists; false otherwise.
+    // Starts re-reading the saved files that still exist; false if none.
     bool reopenLastSession();
 
     bool loading() const { return m_loading; }
@@ -139,7 +140,6 @@ private:
     void restoreSelection(const DatasetSelection &selection);
     void rememberSelection();
     void saveSession() const;
-    void forgetSession() const;
     void refreshFilterValues();
     void applyFilter();
     void setStatus(const QString &message);
@@ -147,8 +147,6 @@ private:
 
     GraphTable m_table;
     bool m_rememberSession = false;
-    bool m_hasPendingRestore = false;   // reopenLastSession(): apply after loading
-    DatasetSelection m_pendingRestore;
 
     int m_xCol = -1;      // -1 = use row number
     int m_yCol = -1;      // -1 = nothing to plot

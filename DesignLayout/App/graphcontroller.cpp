@@ -78,9 +78,6 @@ bool GraphController::loadFile(const QUrl &fileUrl)
         DatasetSelection saved;
         if (const auto *entry = m_history->entryById(m_currentEntryId))
             saved = entry->selection;
-        if (saved.yColumn.isEmpty() && m_hasPendingRestore)
-            saved = m_pendingRestore;   // the last session's choices
-        m_hasPendingRestore = false;
         const bool hasSaved = !saved.yColumn.isEmpty();
         applyTable(table, hasSaved ? &saved : nullptr);
     });
@@ -145,6 +142,8 @@ void GraphController::removeFromHistory(int row)
     m_history->removeAt(row);
     if (current)
         clearData();
+    else
+        saveSession();
 }
 
 void GraphController::clearHistory()
@@ -159,10 +158,9 @@ void GraphController::clearData()
         return;
     m_currentEntryId = -1;
     m_history->setCurrentId(-1);
-    m_hasPendingRestore = false;
     applyTable(GraphTable{});
     setStatus(QString());   // back to the "Use Load dataset" hint
-    forgetSession();
+    saveSession();          // Recent stays, nothing on screen next launch
 }
 
 QStringList GraphController::fileFilters() const
@@ -294,44 +292,106 @@ const QString kSessionGroup = QStringLiteral("lastSession");
 
 void GraphController::saveSession() const
 {
-    if (!m_rememberSession || m_table.filePath.isEmpty())
-        return;
-    QSettings s;
-    s.beginGroup(kSessionGroup);
-    s.setValue("file", m_table.filePath);
-    s.setValue("x", xColumnName());
-    s.setValue("y", yColumnName());
-    s.setValue("filterColumn", filterColumnName());
-    s.setValue("filterValue", m_filterValue);
-    s.endGroup();
-}
-
-void GraphController::forgetSession() const
-{
     if (!m_rememberSession)
         return;
     QSettings s;
-    s.remove(kSessionGroup);
+    s.remove(kSessionGroup);   // also drops the old single-file keys
+    if (m_history->count() == 0)
+        return;                // Clear all: nothing to reopen
+
+    s.beginGroup(kSessionGroup);
+    // Oldest first, so reopening adds them back in the same order.
+    s.beginWriteArray("datasets");
+    int i = 0;
+    for (int row = m_history->count() - 1; row >= 0; --row) {
+        const DatasetHistory::Entry *e = m_history->entryAt(row);
+        s.setArrayIndex(i++);
+        s.setValue("file", e->table.filePath);
+        s.setValue("x", e->selection.xColumn);
+        s.setValue("y", e->selection.yColumn);
+        s.setValue("filterColumn", e->selection.filterColumn);
+        s.setValue("filterValue", e->selection.filterValue);
+    }
+    s.endArray();
+    const DatasetHistory::Entry *current = m_history->entryById(m_currentEntryId);
+    s.setValue("current", current ? current->table.filePath : QString());
+    s.endGroup();
 }
 
 bool GraphController::reopenLastSession()
 {
-    if (!m_rememberSession)
+    if (!m_rememberSession || m_loading)
         return false;
+
+    struct Saved { QString file; DatasetSelection selection; };
+    QList<Saved> saved;
     QSettings s;
     s.beginGroup(kSessionGroup);
-    const QString file = s.value("file").toString();
-    DatasetSelection sel{s.value("x").toString(), s.value("y").toString(),
-                         s.value("filterColumn").toString(), s.value("filterValue").toString()};
-    s.endGroup();
-    if (file.isEmpty() || !QFileInfo::exists(file))
-        return false;   // moved or deleted: start empty, no error message
-    m_pendingRestore = sel;
-    m_hasPendingRestore = true;
-    if (!loadFile(QUrl::fromLocalFile(file))) {
-        m_hasPendingRestore = false;
-        return false;
+    const int n = s.beginReadArray("datasets");
+    for (int i = 0; i < n; ++i) {
+        s.setArrayIndex(i);
+        saved.append({s.value("file").toString(),
+                      {s.value("x").toString(), s.value("y").toString(),
+                       s.value("filterColumn").toString(), s.value("filterValue").toString()}});
     }
+    s.endArray();
+    QString current = s.value("current").toString();
+    if (n == 0 && s.contains("file")) {   // saved by an older build: one file
+        current = s.value("file").toString();
+        saved.append({current, {s.value("x").toString(), s.value("y").toString(),
+                                s.value("filterColumn").toString(),
+                                s.value("filterValue").toString()}});
+    }
+    s.endGroup();
+
+    // Moved or deleted files are skipped quietly.
+    saved.removeIf([](const Saved &d) { return d.file.isEmpty() || !QFileInfo::exists(d.file); });
+    if (saved.isEmpty())
+        return false;
+
+    QStringList paths;
+    for (const Saved &d : std::as_const(saved))
+        paths << d.file;
+
+    setLoading(true);
+    setStatus(tr("Reopening %n dataset(s)…", nullptr, static_cast<int>(paths.size())));
+
+    auto *watcher = new QFutureWatcher<QList<GraphTable>>(this);
+    connect(watcher, &QFutureWatcher<QList<GraphTable>>::finished, this,
+            [this, watcher, saved, current]() {
+        const QList<GraphTable> tables = watcher->result();
+        watcher->deleteLater();
+        setLoading(false);
+
+        int currentId = -1;
+        for (int i = 0; i < tables.size(); ++i) {
+            if (!tables.at(i).error.isEmpty())
+                continue;   // unreadable now: leave it out of Recent
+            const int id = m_history->add(tables.at(i));
+            m_history->setSelection(id, saved.at(i).selection);
+            if (saved.at(i).file == current)
+                currentId = id;
+        }
+
+        const DatasetHistory::Entry *entry = m_history->entryById(currentId);
+        if (!entry) {           // nothing was on screen (or it failed)
+            setStatus(QString());
+            saveSession();
+            return;
+        }
+        // Copy before applying: applyTable() writes back into the history.
+        const GraphTable table = entry->table;
+        const DatasetSelection selection = entry->selection;
+        m_currentEntryId = currentId;
+        m_history->setCurrentId(currentId);
+        applyTable(table, selection.yColumn.isEmpty() ? nullptr : &selection);
+    });
+    watcher->setFuture(QtConcurrent::run([paths]() {
+        QList<GraphTable> tables;
+        for (const QString &path : paths)
+            tables.append(Parsers::parseDataFile(path));
+        return tables;
+    }));
     return true;
 }
 
